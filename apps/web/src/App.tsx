@@ -8,8 +8,7 @@ import { useKonami } from './easter';
 import Home from './pages/Home';
 import { injectScripts } from './scripts';
 
-// Route-level code splitting: the home directory ships in the main bundle; Feed and Search download on first visit.
-const Feed = lazy(() => import('./pages/Feed'));
+// Route-level code splitting: the home directory ships in the main bundle; Search downloads on first visit.
 const Search = lazy(() => import('./pages/Search'));
 
 export function App() {
@@ -49,12 +48,11 @@ function Shell() {
         <Switch>
           <Route path="/" component={Home} />
           <Route path="/c/:slug" component={Home} />
-          <Route path="/feed"><Suspense fallback={<PageLoader />}><Feed /></Suspense></Route>
           <Route path="/search"><Suspense fallback={<PageLoader />}><Search /></Suspense></Route>
           <Route component={NotFound} />
         </Switch>
       </main>
-      {location !== '/feed' && <Footer />}
+      <Footer />
       <BottomTabs />
       <Overlays />
     </>

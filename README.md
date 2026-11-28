@@ -33,6 +33,16 @@ npm run dev:admin             # http://localhost:5174 (sign in with ADMIN_EMAIL 
 To work on the backend with instant reloads, run only the infrastructure in Docker
 (`docker compose up -d postgres pgbouncer redis`), then `npm run dev:api` and `npm run dev:worker`.
 
+Website logos: the admin's link editor crops/resizes each upload into a 512×512 square (auto-trimmed, same visual
+size for every logo), and the worker encodes it, so keep `npm run dev:worker` running. Without R2 keys (and outside
+production), uploads are stored in `.media/` and served by the API at `/media/*`.
+
+Stories: **Admin → Stories** manages the home page's story rings: new movies, games, series and more, each tied
+to one of the directory's websites, with a 9:16 poster (cropped in a live phone preview), a release badge
+("Coming 12 Dec" counts down and turns into "Out now" on the day), a button, and an optional start/end time. Rings
+are the top-level categories; categories without stories can show their top sites instead ("Auto stories").
+Posters are encoded by the worker too.
+
 Checks: `npm run typecheck` · `npm test` · `npm run build`.
 
 ## Deploying: one VPS + Cloudflare
@@ -82,7 +92,7 @@ under the registration rules.
 | Static-CDN frontend, code splitting | `apps/web`: Vite SPA; routes and overlays are `lazy()` chunks; Motion's features load after first paint |
 | Minify HTML/CSS/JS | `vite.config.ts` (Oxc + Lightning CSS + the small HTML minifier plugin) |
 | Lazy loading, preload critical assets | `index.html` preloads the font and `/v1/bootstrap`; images are `loading="lazy"`; tracking tags wait for browser idle (`src/scripts.ts`) |
-| AVIF/WebP + `srcset` | `apps/web/src/components/Img.tsx` + `apps/worker/src/image.ts` (sharp, 4 widths × 2 formats) |
+| AVIF/WebP + `srcset` | `apps/web/src/components/Logo.tsx` / `Poster.tsx` + `apps/worker/src/image.ts` (sharp: logos 3 square sizes, story posters 3 widths at 9:16, × 2 formats) |
 | Redis caching middleware | `apps/api/src/cache.ts`: runs after validation, single-flight on misses, edge `s-maxage` |
 | Stateless JWT (admin only) | `apps/api/src/auth.ts`, `routes/admin/auth.ts`: 15-min access token in memory + httpOnly refresh cookie |
 | Background jobs | `packages/core/src/queue.ts` + `apps/worker`: handlers only enqueue |
@@ -99,6 +109,6 @@ with Brotli on, before any Cloudflare caching.
 
 - Meta tags are set client-side: Google renders them, but social link previews use `index.html`'s defaults.
 - One Redis instance (`noeviction`) serves cache, counters and queues; cache keys stay bounded by their short TTLs.
-- R2 image variants aren't deleted when a link is deleted.
+- R2 logo and poster variants aren't deleted when a link or story is deleted.
 - Backups are read into memory before upload: fine for this database's size; stream them past ~100 MB.
 - One API process uses one CPU core (the other is left for Postgres/Redis/worker); add replicas if CPU becomes the limit.

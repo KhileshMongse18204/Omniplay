@@ -6,7 +6,7 @@ import { QUEUE_NAME, closeQueue, syncSchedules, type JobName, type Jobs } from '
 import { K, queueConnection, redis } from '@omniplay/core/redis';
 import { getSettings } from '@omniplay/core/settings';
 import { importLinks } from './import.ts';
-import { processImage } from './image.ts';
+import { processImage, processPoster } from './image.ts';
 import { checkLinks } from './link-check.ts';
 import { backupDatabase, buildSitemap, sendEmail } from './maintenance.ts';
 import { flushStats, updateTrending } from './stats.ts';
@@ -19,6 +19,7 @@ const handlers: { [N in JobName]: (job: Job<Jobs[N]>) => Promise<unknown> } = {
   'link-check-batch': () => checkLinks(),
   'link-check': (job) => checkLinks(job.data.linkId),
   'image-process': (job) => processImage(job.data.linkId, job.data.rawKey),
+  'story-poster': (job) => processPoster(job.data.storyId, job.data.rawKey),
   'import-links': async (job) => {
     const { format, content, mode, actorId } = job.data;
     await job.updateData({ ...job.data, content: '' }); // drop the (up to 2.5 MB) payload from Redis immediately

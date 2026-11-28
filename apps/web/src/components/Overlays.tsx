@@ -6,17 +6,19 @@ import { useUI } from '../store';
 // so the first-load bundle stays the directory itself.
 const StoryViewer = lazy(() => import('../overlays/StoryViewer'));
 const ThemeSheet = lazy(() => import('../overlays/ThemeSheet'));
+const CategorySheet = lazy(() => import('../overlays/CategorySheet'));
 const ReportDialog = lazy(() => import('../overlays/ReportDialog'));
 const Surprise = lazy(() => import('../overlays/Surprise'));
 
 export function Overlays() {
   const story = useUI((s) => s.story);
   const themeOpen = useUI((s) => s.themeOpen);
+  const categoriesOpen = useUI((s) => s.categoriesOpen);
   const surprise = useUI((s) => s.surprise);
   const reportFor = useUI((s) => s.reportFor);
 
-  // While a full-screen overlay is open, the page underneath must not scroll.
-  const locked = story !== null || surprise;
+  // While a full-screen overlay (or the scrollable category sheet) is open, the page underneath must not scroll.
+  const locked = story !== null || surprise || categoriesOpen;
   useEffect(() => {
     document.documentElement.style.overflow = locked ? 'hidden' : '';
   }, [locked]);
@@ -26,6 +28,7 @@ export function Overlays() {
       <AnimatePresence>
         {story !== null && <Suspense key="story" fallback={null}><StoryViewer start={story} /></Suspense>}
         {themeOpen && <Suspense key="theme" fallback={null}><ThemeSheet /></Suspense>}
+        {categoriesOpen && <Suspense key="categories" fallback={null}><CategorySheet /></Suspense>}
         {surprise && <Suspense key="surprise" fallback={null}><Surprise /></Suspense>}
       </AnimatePresence>
       {reportFor && <Suspense fallback={null}><ReportDialog card={reportFor} /></Suspense>}

@@ -21,7 +21,15 @@ export type Bootstrap = {
   stats: { links: number; categories: number };
 };
 export type Page = { items: Card[]; hasMore: boolean };
-export type Ring = { categoryId: number; items: Card[] };
+export type StoryType = 'movie' | 'series' | 'game' | 'anime' | 'music' | 'book' | 'other';
+/** A release written by staff: a new movie, game, series… on one of the directory's sites. */
+export type Story = {
+  id: number; linkId: number; type: StoryType; title: string; description: string;
+  poster: string | null; releaseDate: string | null; comingSoon: boolean;
+  cta: string; url: string; duration: number; siteTitle: string; siteUrl: string; siteImage: string | null;
+};
+/** /v1/stories: per top-level category, its live stories and its top sites (auto stories + Surprise pool). */
+export type StoriesRes = { autoFill: boolean; rings: { categoryId: number; stories: Story[]; sites: Card[] }[] };
 
 const cache = new Map<string, Promise<unknown>>();
 

@@ -5,9 +5,11 @@ import type { Card } from './api';
 // read, so opening the story viewer doesn't re-render the card grid. No state library needed.
 
 export type Toast = { id: number; icon: string; text: string };
-type UI = { story: number | null; themeOpen: boolean; surprise: boolean; reportFor: Card | null; toasts: Toast[]; confetti: number };
+type UI = {
+  story: number | null; themeOpen: boolean; categoriesOpen: boolean; surprise: boolean; reportFor: Card | null; toasts: Toast[]; confetti: number;
+};
 
-let state: UI = { story: null, themeOpen: false, surprise: false, reportFor: null, toasts: [], confetti: 0 };
+let state: UI = { story: null, themeOpen: false, categoriesOpen: false, surprise: false, reportFor: null, toasts: [], confetti: 0 };
 const subs = new Set<() => void>();
 
 export const ui = {

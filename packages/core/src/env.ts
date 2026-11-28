@@ -22,6 +22,8 @@ export const env = Object.freeze({
     bucket: e.R2_BUCKET ?? '',
     publicUrl: (e.R2_PUBLIC_URL ?? '').replace(/\/$/, ''),
   },
+  // Dev only, when R2 isn't configured: uploads are kept in <repo>/.media and served by the API from here.
+  localMediaUrl: (e.LOCAL_MEDIA_URL ?? `http://127.0.0.1:${e.PORT ?? 3000}/media`).replace(/\/$/, ''),
 });
 
 /** Fail fast at boot (not on the first request) when an entrypoint's required vars are missing. */

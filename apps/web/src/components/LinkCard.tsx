@@ -4,7 +4,7 @@ import { hostOf, trackClick, type Card } from '../api';
 import { useBoot, useCategories, vars } from '../boot';
 import { ui } from '../store';
 import { Icon } from './Icon';
-import { Img } from './Img';
+import { Logo } from './Logo';
 
 // One website card. Hover/tap use real spring physics; the outbound link is a plain <a>, so the browser
 // opens it instantly and the click is counted by a beacon that never delays navigation.
@@ -29,11 +29,14 @@ export function LinkCard({ card, index = 0 }: { card: Card; index?: number }) {
     >
       <a href={card.url} target="_blank" rel="noopener noreferrer nofollow" onClick={count}
         onAuxClick={(e) => e.button === 1 && count()} className="flex flex-1 flex-col">
-        <div className="relative aspect-[16/10] overflow-hidden border-b-[2.5px] border-line">
-          <Img image={card.image} title={card.title} color={color} sizes="(min-width: 1280px) 290px, (min-width: 640px) 31vw, 47vw" />
+        {/* Logo tile on the category colour. Its size is tied to the card (56% of this area's height), and it
+            sits below centre to clear the badges. Keep in sync with the admin's card preview (LogoEditor). */}
+        <div className="halftone relative aspect-[16/10] overflow-hidden border-b-[2.5px] border-line" style={{ backgroundColor: color }}>
+          <Logo image={card.image} title={card.title} sizes="(min-width: 1280px) 100px, (min-width: 640px) 10vw, 16vw"
+            className="absolute left-1/2 top-[61%] h-[56%] -translate-x-1/2 -translate-y-1/2" />
           <div className="absolute left-2 top-2 flex flex-wrap gap-1">
             {trending && <Badge className="bg-[#ff5a1f] text-black"><Icon name="fire" size={11} filled /> Hot</Badge>}
-            {card.featured && <Badge className="bg-accent text-accent-ink">Featured</Badge>}
+            {card.featured && <Badge className="bg-accent text-accent-ink">Suggested</Badge>}
             {card.isNew && <Badge className="bg-surface text-ink">New</Badge>}
           </div>
         </div>

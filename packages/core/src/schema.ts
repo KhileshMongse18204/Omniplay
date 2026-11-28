@@ -11,6 +11,9 @@ export const staffRole = pgEnum('staff_role', ['owner', 'editor', 'moderator']);
 export const staffStatus = pgEnum('staff_status', ['invited', 'pending', 'active', 'disabled']);
 export const reportReason = pgEnum('report_reason', ['dead', 'wrong_link', 'malicious']);
 export const reportStatus = pgEnum('report_status', ['open', 'resolved', 'dismissed']);
+export const storyType = pgEnum('story_type', ['movie', 'series', 'game', 'anime', 'music', 'book', 'other']);
+export const storyAvailability = pgEnum('story_availability', ['out_now', 'coming_soon']);
+export const storyStatus = pgEnum('story_status', ['draft', 'published']);
 
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 
@@ -75,7 +78,8 @@ export const links = pgTable('links', {
 }, (t) => [
   // Public grid: WHERE category_id/status ORDER BY featured, popularity, id
   index('links_public_idx').on(t.categoryId, t.status, t.isFeatured, t.popularity, t.id),
-  // Swipe feed + stories: WHERE status ORDER BY featured, popularity, id
+  // Home "all sites" grid + stories: WHERE status ORDER BY featured, popularity, id
+  // (named "feed" after the removed swipe-feed page; renaming it would need a migration for no gain)
   index('links_feed_idx').on(t.status, t.isFeatured, t.popularity, t.id),
   index('links_check_idx').on(t.status, t.checkedAt), // link-checker batch selection
   index('links_health_idx').on(t.status, t.checkFailures), // dashboard broken/failing alerts
@@ -101,6 +105,37 @@ export const reports = pgTable('reports', {
   index('reports_queue_idx').on(t.status, t.createdAt), // moderation queue
   index('reports_link_idx').on(t.linkId, t.status), // join to links + per-link resolve
   index('reports_resolved_by_idx').on(t.resolvedBy),
+]);
+
+// Stories: one release (a new movie, game, series…) on one of the directory's websites, shown full-screen on
+// the home page. Rings group them by top-level category (the site's own, unless categoryId overrides it).
+// "Live" = published, inside its optional start/end window, and its website is active.
+export const stories = pgTable('stories', {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  linkId: integer().notNull().references(() => links.id, { onDelete: 'cascade' }),
+  categoryId: integer().references(() => categories.id, { onDelete: 'set null' }), // ring override (top-level)
+  type: storyType().notNull().default('movie'),
+  title: varchar({ length: 120 }).notNull(),
+  description: varchar({ length: 280 }).notNull().default(''),
+  availability: storyAvailability().notNull().default('out_now'),
+  releaseDate: date(), // coming-soon stories show "Out now" from this day on
+  ctaLabel: varchar({ length: 40 }).notNull().default(''), // '' = automatic ("Watch on <site>")
+  ctaUrl: text().notNull().default(''), // '' = the website's URL
+  // Storage key prefix; the worker writes <prefix>-<width>.<avif|webp> as 9:16 posters. Null = logo layout.
+  posterKey: varchar({ length: 120 }),
+  duration: smallint().notNull().default(7), // seconds on screen
+  status: storyStatus().notNull().default('draft'),
+  startsAt: timestamp({ withTimezone: true }), // null = as soon as it's published
+  endsAt: timestamp({ withTimezone: true }), // null = never expires
+  sortOrder: integer().notNull().default(0), // position inside its ring
+  createdBy: integer().references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('stories_public_idx').on(t.status, t.sortOrder, t.id), // public rings: WHERE status ORDER BY sort_order, id
+  index('stories_link_idx').on(t.linkId), // join to links + FK cascade
+  index('stories_category_idx').on(t.categoryId), // FK set null
+  index('stories_created_by_idx').on(t.createdBy),
 ]);
 
 // Analytics tables hold daily aggregates flushed from Redis counters once a minute,

@@ -48,7 +48,7 @@ export default function Categories() {
 
   return (
     <div>
-      <PageHeader title="Categories" description="Two levels: top-level categories (the colour tiles and story rings) and their subcategories."
+      <PageHeader title="Categories" description="Two levels: top-level categories (the story rings and category menus) and their subcategories, which use their parent's colour."
         actions={<Button variant="primary" onClick={() => setEditing('new')}>New category</Button>} />
       <ErrorNote>{error}</ErrorNote>
       <Card pad={false}>
@@ -63,6 +63,12 @@ export default function Categories() {
   );
 }
 
+// Slugs become URLs (/c/slug), so the API only accepts a-z, 0-9 and "-". Clean the field as it's typed:
+// spaces/underscores become "-", accents are dropped, anything else is removed. Ends are trimmed on save
+// (not while typing, or "download-" could never become "download-games").
+const slugChars = (s: string) =>
+  s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-{2,}/g, '-');
+
 function CategoryEditor({ cat, tops, onClose, onSaved }: { cat: Cat | null; tops: Cat[]; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({
     name: cat?.name ?? '', slug: cat?.slug ?? '', parentId: cat?.parentId ?? null as number | null,
@@ -71,13 +77,17 @@ function CategoryEditor({ cat, tops, onClose, onSaved }: { cat: Cat | null; tops
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+  // Subcategories have no colour of their own: they use their parent's (the API enforces this too).
+  const parent = tops.find((t) => t.id === form.parentId);
 
   const save = async () => {
     setSaving(true);
     setError('');
     try {
-      if (cat) await api(`/categories/${cat.id}`, { method: 'PATCH', json: form });
-      else await api('/categories', { json: { ...form, slug: form.slug || undefined } });
+      // Empty slug: on create the API generates one from the name; on edit the current slug is kept.
+      const json = { ...form, slug: form.slug.replace(/^-+|-+$/g, '') || undefined, color: parent ? undefined : form.color };
+      if (cat) await api(`/categories/${cat.id}`, { method: 'PATCH', json });
+      else await api('/categories', { json });
       notify('Category saved');
       onSaved();
     } catch (e) {
@@ -92,16 +102,30 @@ function CategoryEditor({ cat, tops, onClose, onSaved }: { cat: Cat | null; tops
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Name"><Input value={form.name} maxLength={80} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
-        <Field label="Slug" hint="Used in URLs (/c/slug). Leave empty to generate."><Input value={form.slug} pattern="[a-z0-9-]*" onChange={(e) => set('slug', e.target.value.toLowerCase())} /></Field>
-        <Field label="Parent">
-          <Select value={form.parentId ?? ''} onChange={(e) => set('parentId', e.target.value ? Number(e.target.value) : null)}>
+        <Field label="Slug" hint="Used in URLs (/c/slug): a-z, 0-9 and -. Spaces become -. Leave empty to generate from the name.">
+          <Input value={form.slug} maxLength={80} pattern="[a-z0-9-]*" onChange={(e) => set('slug', slugChars(e.target.value))} />
+        </Field>
+        <Field label="Parent" hint={parent && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full border border-line" style={{ backgroundColor: parent.color }} /> Uses the {parent.name} colour
+          </span>
+        )}>
+          <Select value={form.parentId ?? ''} onChange={(e) => {
+            const id = e.target.value ? Number(e.target.value) : null;
+            // Picking a parent adopts its colour (and pre-fills the picker if it's later made top-level again).
+            setForm((f) => ({ ...f, parentId: id, color: tops.find((t) => t.id === id)?.color ?? f.color }));
+          }}>
             <option value="">None (top-level)</option>
             {tops.filter((t) => t.id !== cat?.id).map((t) => <option key={t.id} value={t.id}>{t.icon} {t.name}</option>)}
           </Select>
         </Field>
-        <div className="grid grid-cols-[1fr_auto] gap-3">
+        <div className={parent ? '' : 'grid grid-cols-[1fr_auto] gap-3'}>
           <Field label="Icon (emoji)"><Input value={form.icon} maxLength={8} onChange={(e) => set('icon', e.target.value)} /></Field>
-          <Field label="Colour"><input type="color" value={form.color} onChange={(e) => set('color', e.target.value)} className="h-[34px] w-14 rounded-md border border-line bg-surface" /></Field>
+          {!parent && (
+            <Field label="Colour">
+              <input type="color" value={form.color} onChange={(e) => set('color', e.target.value)} className="h-[34px] w-14 rounded-md border border-line bg-surface" />
+            </Field>
+          )}
         </div>
         <Field label="Description" className="sm:col-span-2"><Textarea rows={2} maxLength={280} value={form.description} onChange={(e) => set('description', e.target.value)} /></Field>
         <Toggle checked={form.isVisible} onChange={(v) => set('isVisible', v)} label="Visible on the site" />

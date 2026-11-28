@@ -20,16 +20,20 @@ const Body = Type.Object({
 const slugify = (s: string) =>
   s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 
-/** Keeps the tree two levels deep: a parent must itself be top-level, and a category with children can't move under another. */
-async function checkParent(parentId: number, selfId?: number) {
+/**
+ * Keeps the tree two levels deep: a parent must itself be top-level, and a category with children can't move under another.
+ * Returns the parent's colour: subcategories always use their parent's colour (they have no colour of their own).
+ */
+async function checkParent(parentId: number, selfId?: number): Promise<string> {
   if (parentId === selfId) throw httpError(400, 'A category cannot be its own parent');
-  const [p] = await db.select({ parentId: categories.parentId }).from(categories).where(eq(categories.id, parentId));
+  const [p] = await db.select({ parentId: categories.parentId, color: categories.color }).from(categories).where(eq(categories.id, parentId));
   if (!p) throw httpError(400, 'Parent category not found');
   if (p.parentId) throw httpError(400, 'Pick a top-level parent: only two levels are supported');
   if (selfId) {
     const [child] = await db.select({ id: categories.id }).from(categories).where(eq(categories.parentId, selfId)).limit(1);
     if (child) throw httpError(400, 'This category has subcategories, so it must stay top-level');
   }
+  return p.color;
 }
 
 const slugTaken = (err: unknown, slug: string) => {
@@ -52,8 +56,8 @@ export const categoryRoutes: FastifyPluginAsyncTypebox = async (app) => {
       .orderBy(asc(categories.sortOrder), asc(categories.id)));
 
   app.post('/categories', { config: { role: 'editor' }, schema: { body: Body } }, async (req, reply) => {
-    const b = req.body;
-    if (b.parentId) await checkParent(b.parentId);
+    const b = { ...req.body };
+    if (b.parentId) b.color = await checkParent(b.parentId);
     const slug = b.slug || slugify(b.name);
     if (!slug) throw httpError(400, 'Name needs at least one letter or digit');
     const [{ next }] = await db.select({ next: sql<number>`coalesce(max(${categories.sortOrder}) + 1, 0)::int` }).from(categories)
@@ -65,10 +69,23 @@ export const categoryRoutes: FastifyPluginAsyncTypebox = async (app) => {
   });
 
   app.patch('/categories/:id', { config: { role: 'editor' }, schema: { params: Id, body: Type.Partial(Body) } }, async (req) => {
-    const b = req.body;
-    if (b.parentId) await checkParent(b.parentId, req.params.id);
-    const [c] = await db.update(categories).set(b).where(eq(categories.id, req.params.id)).returning({ name: categories.name })
-      .catch((err) => slugTaken(err, b.slug ?? ''));
+    const b = { ...req.body };
+    const id = req.params.id;
+    if (b.parentId) b.color = await checkParent(b.parentId, id);
+    else if (b.color && b.parentId === undefined) {
+      // Colour sent without a parent: only a top-level category may take it; a subcategory keeps its parent's.
+      const [cur] = await db.select({ parentId: categories.parentId }).from(categories).where(eq(categories.id, id));
+      if (cur?.parentId) delete b.color;
+    }
+    const c = await db.transaction(async (tx) => {
+      const cols = { name: categories.name, parentId: categories.parentId };
+      const [row] = Object.keys(b).length
+        ? await tx.update(categories).set(b).where(eq(categories.id, id)).returning(cols)
+        : await tx.select(cols).from(categories).where(eq(categories.id, id)); // nothing left to change (e.g. a sub's colour was dropped)
+      // A top-level colour change flows down to its subcategories, so they keep matching.
+      if (row && !row.parentId && b.color) await tx.update(categories).set({ color: b.color }).where(eq(categories.parentId, id));
+      return row;
+    }).catch((err) => slugTaken(err, b.slug ?? ''));
     if (!c) throw httpError(404, 'Category not found');
     await contentChanged(req.user.sub, 'category.update', `Edited category “${c.name}”`);
     return { ok: true };

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useSearch } from 'wouter';
 import { api, can, download, useApi, useAuth } from '../api';
-import { ago, Button, Card, Empty, ErrorNote, Field, Input, linkTone, Modal, notify, PageHeader, Select, Status, Table, Td, Textarea, Toggle, useAction } from '../ui';
+import { analyse, autoCrop, exportLogo, loadImage, type Analysis, type Crop } from '../logo';
+import { LogoEditor } from '../LogoEditor';
+import { ago, Button, Card, Empty, ErrorNote, Field, Input, linkTone, Modal, notify, PageHeader, Select, Status, Table, Td, Textarea, Toggle, useAction, useDebounced } from '../ui';
 
-// Link directory manager: search and filter, bulk actions, create/edit with thumbnail upload,
+// Link directory manager: search and filter, bulk actions, create/edit with logo upload (crop/resize editor),
 // on-demand health checks, and CSV/JSON import/export. Moderators get a read-only view.
 
 export type Cat = { id: number; parentId: number | null; slug: string; name: string; icon: string; color: string; description: string; sortOrder: number; isVisible: boolean; links: number; active: number };
@@ -15,12 +17,6 @@ type Row = {
 };
 type ListRes = { items: Row[]; total: number; pageSize: number; mediaUrl: string; uploads: boolean };
 const STATUSES: LinkStatus[] = ['active', 'draft', 'hidden', 'broken'];
-
-function useDebounced<T>(value: T, ms: number) {
-  const [v, setV] = useState(value);
-  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
-  return v;
-}
 
 /** Category <option>s with subcategories indented under their parent. */
 export function CategoryOptions({ cats }: { cats: Cat[] }) {
@@ -102,8 +98,8 @@ export default function Links() {
             <option value="">Move to…</option>
             {cats.data && <CategoryOptions cats={cats.data} />}
           </Select>
-          <Button disabled={busy} onClick={() => bulk({ action: 'feature' }, 'Featured')}>Feature</Button>
-          <Button disabled={busy} onClick={() => bulk({ action: 'unfeature' }, 'Unfeatured')}>Unfeature</Button>
+          <Button disabled={busy} onClick={() => bulk({ action: 'feature' }, 'Marked as suggested')}>Mark suggested</Button>
+          <Button disabled={busy} onClick={() => bulk({ action: 'unfeature' }, 'No longer suggested')}>Unmark suggested</Button>
           <Button variant="danger" disabled={busy} onClick={() => confirm(`Delete ${selected.size} links? This can't be undone.`) && bulk({ action: 'delete' }, 'Deleted')}>Delete</Button>
           <Button variant="ghost" onClick={() => setSelected(new Set())}>Clear</Button>
         </div>
@@ -123,10 +119,10 @@ export default function Links() {
                 <Td>
                   <div className="flex items-center gap-2.5">
                     {l.imageKey && list.data?.mediaUrl
-                      ? <img src={`${list.data.mediaUrl}/${l.imageKey}-160.webp`} alt="" loading="lazy" className="h-8 w-12 shrink-0 rounded object-cover" />
-                      : <span className="grid h-8 w-12 shrink-0 place-items-center rounded bg-page text-xs text-muted">—</span>}
+                      ? <img src={`${list.data.mediaUrl}/${l.imageKey}-128.webp`} alt="" loading="lazy" className="size-9 shrink-0 rounded border border-line bg-white object-contain" />
+                      : <span className="grid size-9 shrink-0 place-items-center rounded border border-line bg-page text-xs text-muted">—</span>}
                     <div className="min-w-0">
-                      <p className="max-w-[320px] truncate font-medium">{l.title}{l.isFeatured && <span className="ml-1.5 text-xs text-accent">★ featured</span>}</p>
+                      <p className="max-w-[320px] truncate font-medium">{l.title}{l.isFeatured && <span className="ml-1.5 text-xs text-accent">★ suggested</span>}</p>
                       <a href={l.url} target="_blank" rel="noopener noreferrer" className="block max-w-[320px] truncate text-xs text-muted hover:text-accent">{l.url}</a>
                     </div>
                   </div>
@@ -173,11 +169,27 @@ function LinkEditor({ link, cats, uploads, mediaUrl, onClose, onSaved }: { link:
     title: link?.title ?? '', url: link?.url ?? 'https://', categoryId: link?.categoryId ?? cats.find((c) => c.parentId)?.id ?? cats[0]?.id ?? 0,
     description: link?.description ?? '', tags: link?.tags.join(', ') ?? '', status: link?.status ?? ('draft' as LinkStatus), isFeatured: link?.isFeatured ?? false,
   });
-  const [file, setFile] = useState<File | null>(null);
+  // A newly picked logo, being cropped/resized in the editor. It's uploaded (as the edited 512×512 PNG) on Save.
+  const [logo, setLogo] = useState<{ name: string; img: HTMLImageElement; analysis: Analysis; crop: Crop } | null>(null);
+  const [fileKey, setFileKey] = useState(0); // remounts the file input so the same file can be picked again
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const { run } = useAction();
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const cardColor = cats.find((c) => c.id === Number(form.categoryId))?.color ?? '#b6ff3b';
+
+  const pickLogo = async (file: File | undefined) => {
+    if (!file) return;
+    setError('');
+    try {
+      const img = await loadImage(file);
+      const analysis = analyse(img);
+      setLogo({ name: file.name, img, analysis, crop: autoCrop(analysis) });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const discardLogo = () => { setLogo(null); setFileKey((k) => k + 1); };
 
   const save = async () => {
     setSaving(true);
@@ -186,9 +198,9 @@ function LinkEditor({ link, cats, uploads, mediaUrl, onClose, onSaved }: { link:
     try {
       const id = link ? link.id : (await api<{ id: number }>('/links', { json: body })).id;
       if (link) await api(`/links/${id}`, { method: 'PATCH', json: body });
-      // Raw bytes, not multipart: the API stores the original in R2 and the worker encodes the variants.
-      if (file) await api(`/links/${id}/image`, { method: 'PUT', body: file, type: file.type });
-      notify(file ? 'Saved. Image is processing (refresh in a few seconds)' : 'Saved');
+      // Raw bytes, not multipart: the edited square PNG goes to storage and the worker encodes the variants.
+      if (logo) await api(`/links/${id}/image`, { method: 'PUT', body: await exportLogo(logo.img, logo.analysis, logo.crop), type: 'image/png' });
+      notify(logo ? 'Saved. The logo is processing and appears in a few seconds' : 'Saved');
       onSaved();
     } catch (e) {
       setError((e as Error).message); // shown inline, next to the form
@@ -221,17 +233,31 @@ function LinkEditor({ link, cats, uploads, mediaUrl, onClose, onSaved }: { link:
           </div>
           <p className="mt-1 text-xs text-muted">Only <b>active</b> links appear on the site. The checker flips active ↔ broken automatically.</p>
         </div>
-        <Toggle checked={form.isFeatured} onChange={(v) => set('isFeatured', v)} label="Featured (top of grids, the feed and stories)" />
+        <Toggle checked={form.isFeatured} onChange={(v) => set('isFeatured', v)} label="Suggested (top of grids and stories)" />
         <div className="sm:col-span-2">
-          <span className="mb-1 block text-xs font-medium text-secondary">Thumbnail or favicon</span>
-          {!uploads ? <p className="text-xs text-muted">Uploads need Cloudflare R2 (set the R2_* variables). Cards show a colour placeholder meanwhile.</p> : (
-            <div className="flex items-center gap-3">
-              {link?.imageKey && mediaUrl && !file && <img src={`${mediaUrl}/${link.imageKey}-320.webp`} alt="Current thumbnail" className="h-14 w-24 rounded object-cover" />}
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/svg+xml" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-[13px]" />
-              {link?.imageKey && !file && <Button variant="ghost" onClick={() => run(() => api(`/links/${link.id}/image`, { method: 'DELETE' }), 'Image removed').then((ok) => ok && onSaved())}>Remove image</Button>}
+          <span className="mb-1 block text-xs font-medium text-secondary">Website logo</span>
+          {!uploads ? <p className="text-xs text-muted">Uploads need Cloudflare R2 (set the R2_* variables). Cards show the site's initials meanwhile.</p> : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                {link?.imageKey && mediaUrl && !logo && (
+                  <img src={`${mediaUrl}/${link.imageKey}-256.webp`} alt="Current logo" className="size-16 rounded-md border border-line bg-white object-contain" />
+                )}
+                <input key={fileKey} type="file" accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/svg+xml"
+                  aria-label={link?.imageKey ? 'Replace logo' : 'Upload logo'} onChange={(e) => pickLogo(e.target.files?.[0])} className="text-[13px]" />
+                {logo && <Button variant="ghost" onClick={discardLogo}>Discard new logo</Button>}
+                {link?.imageKey && !logo && (
+                  <Button variant="ghost" onClick={() => run(() => api(`/links/${link.id}/image`, { method: 'DELETE' }), 'Logo removed').then((ok) => ok && onSaved())}>Remove logo</Button>
+                )}
+              </div>
+              {logo && (
+                <LogoEditor img={logo.img} analysis={logo.analysis} crop={logo.crop} cardColor={cardColor}
+                  onChange={(crop) => setLogo((l) => (l ? { ...l, crop } : l))} />
+              )}
             </div>
           )}
-          <p className="mt-1 text-xs text-muted">Max 5 MB. Converted to AVIF + WebP in 4 sizes automatically.</p>
+          <p className="mt-1 text-xs text-muted">
+            PNG, JPG, WebP, SVG or GIF. Empty margins are trimmed and every logo is saved as the same 512×512 square, so all cards match.
+          </p>
         </div>
       </div>
       {error && <div className="mt-3"><ErrorNote>{error}</ErrorNote></div>}
@@ -266,7 +292,7 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
     <Modal title="Import links" onClose={onClose} wide footer={<><Button onClick={onClose}>Close</Button><Button variant="primary" disabled={busy || !file} onClick={start}>{busy ? 'Importing…' : 'Start import'}</Button></>}>
       <p className="text-[13px] text-secondary">
         CSV columns (header row required): <code className="font-mono text-xs">title, url, category, description, tags, status, featured</code>.
-        <br />category = the category slug · tags separated by <code>;</code> · status defaults to active · featured = yes/no. The exporter writes this exact format.
+        <br />category = the category slug · tags separated by <code>;</code> · status defaults to active · featured = yes/no (shows the site as Suggested). The exporter writes this exact format.
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Field label="File (.csv or .json)"><input type="file" accept=".csv,.json,text/csv,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-[13px]" /></Field>

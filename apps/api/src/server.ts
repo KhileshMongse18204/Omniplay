@@ -14,9 +14,11 @@ import { assertEnv, env } from '@omniplay/core/env';
 import { closeQueue } from '@omniplay/core/queue';
 import { redis } from '@omniplay/core/redis';
 import { getSettings } from '@omniplay/core/settings';
+import { localMedia } from '@omniplay/core/storage';
 import { registerCache } from './cache.ts';
 import { clientIp } from './http.ts';
 import { adminRoutes } from './routes/admin/index.ts';
+import { localMediaRoutes } from './routes/media.ts';
 import { publicRoutes } from './routes/public.ts';
 
 assertEnv(['DATABASE_URL', 'JWT_SECRET', 'SECRETS_KEY', 'IP_HASH_SALT']);
@@ -76,6 +78,7 @@ await app.register(jwt, { secret: env.jwtSecret });
 app.get('/healthz', { config: { rateLimit: false } }, async () => ({ ok: true }));
 await app.register(publicRoutes);
 await app.register(adminRoutes, { prefix: '/admin' });
+if (localMedia) await app.register(localMediaRoutes); // dev without R2: logos from <repo>/.media
 
 // Graceful shutdown: let in-flight requests finish, then close pools, so deploys drop no requests.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

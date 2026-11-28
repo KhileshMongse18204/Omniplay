@@ -42,6 +42,7 @@ const schemas: Record<Group, TSchema> = {
     }),
     smtp: Part({ host: Str(200), port: Int(1, 65_535), secure: Type.Boolean(), user: Str(200), pass: Str(500), from: Str(200) }),
   }),
+  stories: Part({ autoFill: Type.Boolean() }),
 };
 
 const get = async (url: string, headers: Record<string, string> = {}) => {
@@ -103,7 +104,7 @@ export const settingsRoutes: FastifyPluginAsyncTypebox = async (app) => {
       }
       const saved = await saveSettings(group, req.body, req.user.sub);
       // Bootstrap/listing responses embed these values: rebuild the public cache.
-      if (group === 'seo' || group === 'security' || group === 'performance') await clearCache().catch(() => 0);
+      if (group === 'seo' || group === 'security' || group === 'performance' || group === 'stories') await clearCache().catch(() => 0);
       void logActivity(req.user.sub, 'settings.update', `Updated ${group} settings`);
       return maskSecrets(group, saved);
     });

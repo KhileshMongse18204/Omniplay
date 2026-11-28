@@ -36,3 +36,9 @@ html {
 dialog::backdrop {
   background: rgb(11 11 11 / 0.35);
 }
+
+/* Story preview progress bar (same animation as the public story viewer). */
+@keyframes story-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}

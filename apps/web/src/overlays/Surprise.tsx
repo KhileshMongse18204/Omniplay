@@ -1,18 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { m } from 'motion/react';
 import { hostOf, trackClick } from '../api';
-import { useCategories, useRings, vars } from '../boot';
+import { useCategories, useSitePool, vars } from '../boot';
 import { Icon } from '../components/Icon';
 import { celebrate, ui } from '../store';
 
 // "Surprise me" slot machine: the reel spins through real sites and decelerates (each tick waits longer
-// than the last), then lands with a springy bounce. It picks from the story pool that's already loaded,
+// than the last), then lands with a springy bounce. It picks from the top sites loaded with the stories,
 // so spinning makes no extra requests.
 
 export default function Surprise() {
-  const rings = useRings();
   const byId = useCategories();
-  const pool = useMemo(() => rings.flatMap((r) => r.items), [rings]);
+  const pool = useSitePool();
   const [spin, setSpin] = useState(0);
   const [index, setIndex] = useState(0);
   const [landed, setLanded] = useState(false);

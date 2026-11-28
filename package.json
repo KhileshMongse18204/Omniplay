@@ -11,6 +11,7 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "dev:redis": "node -e \"require('fs').mkdirSync('.redis-data',{recursive:true})\" && redis-server --bind 127.0.0.1 --port 6379 --dir .redis-data --appendonly yes --appendfsync everysec --maxmemory 200mb --maxmemory-policy noeviction",
     "dev:api": "npm run dev -w @omniplay/api",
     "dev:worker": "npm run dev -w @omniplay/worker",
     "dev:web": "npm run dev -w @omniplay/web",

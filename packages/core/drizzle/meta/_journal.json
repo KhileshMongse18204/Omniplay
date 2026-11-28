@@ -15,6 +15,13 @@
       "when": 1792439768492,
       "tag": "0001_init",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795872254928,
+      "tag": "0002_stories",
+      "breakpoints": true
     }
   ]
 }

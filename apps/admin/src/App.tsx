@@ -10,6 +10,7 @@ const AcceptInvite = lazy(() => import('./pages/Auth').then((m) => ({ default: m
 const Register = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Register })));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Links = lazy(() => import('./pages/Links'));
+const Stories = lazy(() => import('./pages/Stories'));
 const Categories = lazy(() => import('./pages/Categories'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Analytics = lazy(() => import('./pages/Analytics'));
@@ -19,6 +20,7 @@ const Staff = lazy(() => import('./pages/Staff'));
 const PAGES: { href: string; label: string; min: Role; page: ComponentType }[] = [
   { href: '/', label: 'Dashboard', min: 'moderator', page: Dashboard },
   { href: '/links', label: 'Links', min: 'moderator', page: Links },
+  { href: '/stories', label: 'Stories', min: 'editor', page: Stories },
   { href: '/categories', label: 'Categories', min: 'editor', page: Categories },
   { href: '/reports', label: 'Reports', min: 'moderator', page: Reports },
   { href: '/analytics', label: 'Analytics', min: 'editor', page: Analytics },

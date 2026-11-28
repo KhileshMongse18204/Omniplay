@@ -18,5 +18,6 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     sourcemap: false,
   },
-  server: { port: 5173 },
+  // 127.0.0.1, not "localhost": on Windows Vite would bind IPv6 [::1] only, and WEB_ORIGIN / VITE_API_URL use 127.0.0.1.
+  server: { host: '127.0.0.1', port: 5173 },
 });

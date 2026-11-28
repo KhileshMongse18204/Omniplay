@@ -1,8 +1,10 @@
 import { Suspense, use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { load, type Category, type Page } from '../api';
-import { topLevel, useBoot, useCategories, vars } from '../boot';
+import { topLevel, useBoot, useCategories, useCategoryTree, vars } from '../boot';
 import { markExplored } from '../easter';
+import { ui } from '../store';
+import { Icon } from './Icon';
 import { CardSkeletons, LinkCard } from './LinkCard';
 
 // Main section, laid out like the structure reference: category menu on the left (a chip rail on phones),
@@ -65,10 +67,7 @@ function CategoryMenu({ active }: { active?: Category }) {
   };
   return (
     <>
-      <nav aria-label="Categories" className="no-scrollbar sticky top-[60px] z-30 -mx-4 flex gap-2 overflow-x-auto border-b-2 border-line/20 bg-bg/90 px-4 py-2.5 backdrop-blur lg:hidden">
-        <Chip href="/" on={!active}>All · {total}</Chip>
-        {boot.categories.map((c) => <Chip key={c.id} href={`/c/${c.slug}`} on={active?.id === c.id}>{c.icon} {c.name}</Chip>)}
-      </nav>
+      <CategoryRail active={active} />
       <aside className="hidden lg:block">
         <div className="sticky top-24">
           <p className="label mb-3 text-muted">Categories · {tops.length}</p>
@@ -86,10 +85,57 @@ function CategoryMenu({ active }: { active?: Category }) {
   );
 }
 
-function Chip({ href, on, children }: { href: string; on: boolean; children: ReactNode }) {
+/**
+ * Phones/tablets (no sidebar below lg): a sticky two-level rail. Row 1 = "browse all" button + top-level
+ * categories; row 2 appears once one is picked and lists its subcategories. The full tree is in CategorySheet.
+ */
+function CategoryRail({ active }: { active?: Category }) {
+  const boot = useBoot();
+  const tree = useCategoryTree();
+  const byId = useCategories();
+  const top = active?.parentId ? byId.get(active.parentId) : active;
+  const group = top && tree.find((g) => g.top.id === top.id);
+  const rows = useRef<HTMLDivElement>(null);
+
+  // Scroll each row sideways so its selected chip is centred and visible (never scrolls the page itself).
+  useEffect(() => {
+    rows.current?.querySelectorAll<HTMLElement>('[data-row]').forEach((row) => {
+      const on = row.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!on) return;
+      const r = row.getBoundingClientRect(), c = on.getBoundingClientRect();
+      row.scrollBy({ left: c.left - r.left - (r.width - c.width) / 2, behavior: 'smooth' });
+    });
+  }, [active?.id]);
+
+  return (
+    // min-w-0: only the rows scroll, so without it this grid item's min-content (every chip) widens the page.
+    <nav ref={rows} aria-label="Categories" className="sticky top-[60px] z-30 -mx-4 min-w-0 border-b-2 border-line/20 bg-bg/90 backdrop-blur lg:hidden">
+      <div data-row className="no-scrollbar flex gap-2 overflow-x-auto px-4 py-2.5">
+        <button type="button" onClick={() => ui.set({ categoriesOpen: true })} aria-haspopup="dialog"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap border-2 border-line bg-ink px-3 py-1.5 text-[13px] font-bold text-bg">
+          <Icon name="grid" size={14} /> All categories
+        </button>
+        <Chip href="/" on={!active}>✦ All · {boot.stats.links}</Chip>
+        {tree.map(({ top: t }) => <Chip key={t.id} href={`/c/${t.slug}`} on={top?.id === t.id}>{t.icon} {t.name}</Chip>)}
+      </div>
+      {group && group.children.length > 0 && (
+        <div data-row className="no-scrollbar flex items-center gap-2 overflow-x-auto px-4 pb-2.5">
+          <span className="label shrink-0 text-muted" aria-hidden="true">↳</span>
+          <Chip small href={`/c/${group.top.slug}`} on={active?.id === group.top.id}>All {group.top.name} · {group.top.count}</Chip>
+          {group.children.map((c) => (
+            <Chip small key={c.id} href={`/c/${c.slug}`} on={active?.id === c.id}>{c.icon} {c.name} · {c.count}</Chip>
+          ))}
+        </div>
+      )}
+    </nav>
+  );
+}
+
+function Chip({ href, on, small = false, children }: { href: string; on: boolean; small?: boolean; children: ReactNode }) {
   return (
     <Link href={href} aria-current={on ? 'page' : undefined}
-      className={`shrink-0 whitespace-nowrap border-2 border-line px-3 py-1.5 text-[13px] font-bold ${on ? 'bg-accent text-accent-ink' : 'bg-surface'}`}>
+      className={`shrink-0 whitespace-nowrap border-2 border-line font-bold ${small ? 'px-2.5 py-1 text-[12px]' : 'px-3 py-1.5 text-[13px]'} ${
+        on ? 'bg-accent text-accent-ink' : 'bg-surface'}`}>
       {children}
     </Link>
   );

@@ -24,6 +24,13 @@ const Card = Type.Object({
   isNew: Type.Boolean(),
 });
 const Page = Type.Object({ items: Type.Array(Card), hasMore: Type.Boolean() });
+const Nullable = (t: ReturnType<typeof Type.String>) => Type.Union([t, Type.Null()]);
+const Story = Type.Object({
+  id: Type.Integer(), linkId: Type.Integer(), type: Type.String(), title: Type.String(), description: Type.String(),
+  poster: Nullable(Type.String()), releaseDate: Nullable(Type.String()), comingSoon: Type.Boolean(),
+  cta: Type.String(), url: Type.String(), duration: Type.Integer(),
+  siteTitle: Type.String(), siteUrl: Type.String(), siteImage: Nullable(Type.String()),
+});
 
 const card = {
   id: links.id, title: links.title, url: links.url, description: links.description, tags: links.tags,
@@ -101,7 +108,7 @@ export const publicRoutes: FastifyPluginAsyncTypebox = async (app) => {
     };
   });
 
-  // Category grid AND the swipe feed (no category = everything, featured first then most popular).
+  // Category grid AND the home "all sites" grid (no category = everything, featured first then most popular).
   app.get('/v1/links', {
     config: { cache: 60 },
     schema: {
@@ -123,24 +130,50 @@ export const publicRoutes: FastifyPluginAsyncTypebox = async (app) => {
     return { items: rows.slice(0, size), hasMore: rows.length > size };
   });
 
-  // Story rings: the top 6 sites of each top-level category, all rings in one windowed query.
+  // Story rings, one per top-level category: the live stories staff wrote (new movies, games…) plus the
+  // category's top 6 sites (auto stories for rings without any, and the "Surprise me" pool). Two windowed
+  // queries, no N+1. Schedules are evaluated with now(), so a story goes live/expires within the cache TTL.
   app.get('/v1/stories', {
     config: { cache: 120 },
-    schema: { response: { 200: Type.Array(Type.Object({ categoryId: Type.Integer(), items: Type.Array(Card) })) } },
+    schema: {
+      response: {
+        200: Type.Object({
+          autoFill: Type.Boolean(),
+          rings: Type.Array(Type.Object({ categoryId: Type.Integer(), stories: Type.Array(Story), sites: Type.Array(Card) })),
+        }),
+      },
+    },
   }, async () => {
-    const rows = await db.execute<{ ring: number } & Record<string, unknown>>(sql`
-      SELECT * FROM (
-        SELECT l.id, l.title, l.url, l.description, l.tags, l.image_key AS image, l.category_id AS "categoryId",
-               l.is_featured AS featured, l.created_at > now() - interval '14 days' AS "isNew",
-               coalesce(c.parent_id, c.id) AS ring,
-               row_number() OVER (PARTITION BY coalesce(c.parent_id, c.id)
-                                  ORDER BY l.is_featured DESC, l.popularity DESC, l.id DESC) AS rn
-        FROM links l JOIN categories c ON c.id = l.category_id
-        WHERE l.status = 'active' AND l.category_id IN ${visibleCategoryIds()}
-      ) s WHERE rn <= 6 ORDER BY ring, rn`);
-    const rings = new Map<number, Record<string, unknown>[]>();
-    for (const r of rows) rings.set(r.ring, [...(rings.get(r.ring) ?? []), r]);
-    return [...rings].map(([categoryId, items]) => ({ categoryId, items: items as never }));
+    const [sites, live, { autoFill }] = await Promise.all([
+      db.execute<{ ring: number } & Record<string, unknown>>(sql`
+        SELECT * FROM (
+          SELECT l.id, l.title, l.url, l.description, l.tags, l.image_key AS image, l.category_id AS "categoryId",
+                 l.is_featured AS featured, l.created_at > now() - interval '14 days' AS "isNew",
+                 coalesce(c.parent_id, c.id) AS ring,
+                 row_number() OVER (PARTITION BY coalesce(c.parent_id, c.id)
+                                    ORDER BY l.is_featured DESC, l.popularity DESC, l.id DESC) AS rn
+          FROM links l JOIN categories c ON c.id = l.category_id
+          WHERE l.status = 'active' AND l.category_id IN ${visibleCategoryIds()}
+        ) s WHERE rn <= 6 ORDER BY ring, rn`),
+      db.execute<{ ring: number } & Record<string, unknown>>(sql`
+        SELECT * FROM (
+          SELECT s.id, s.link_id AS "linkId", s.type, s.title, s.description, s.poster_key AS poster,
+                 to_char(s.release_date, 'YYYY-MM-DD') AS "releaseDate", s.availability = 'coming_soon' AS "comingSoon",
+                 s.cta_label AS cta, CASE WHEN s.cta_url <> '' THEN s.cta_url ELSE l.url END AS url, s.duration,
+                 l.title AS "siteTitle", l.url AS "siteUrl", l.image_key AS "siteImage",
+                 coalesce(s.category_id, c.parent_id, c.id) AS ring,
+                 row_number() OVER (PARTITION BY coalesce(s.category_id, c.parent_id, c.id) ORDER BY s.sort_order, s.id DESC) AS rn
+          FROM stories s JOIN links l ON l.id = s.link_id JOIN categories c ON c.id = l.category_id
+          WHERE s.status = 'published' AND (s.starts_at IS NULL OR s.starts_at <= now()) AND (s.ends_at IS NULL OR s.ends_at > now())
+            AND l.status = 'active' AND l.category_id IN ${visibleCategoryIds()}
+        ) x WHERE rn <= 30 ORDER BY ring, rn`),
+      getSettings('stories'),
+    ]);
+    const rings = new Map<number, { stories: unknown[]; sites: unknown[] }>();
+    const at = (id: number) => rings.get(id) ?? rings.set(id, { stories: [], sites: [] }).get(id)!;
+    for (const r of live) at(r.ring).stories.push(r);
+    for (const r of sites) at(r.ring).sites.push(r);
+    return { autoFill, rings: [...rings].map(([categoryId, r]) => ({ categoryId, ...r }) as never) };
   });
 
   // Infix search over the trigram index. Results are cacheable; the query is logged separately by

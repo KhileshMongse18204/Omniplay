@@ -21,7 +21,10 @@ function useDebounced<T>(value: T, ms: number): T {
 export default function Search() {
   const boot = useBoot();
   const [, navigate] = useLocation();
-  const [q, setQ] = useState(() => new URLSearchParams(useSearch()).get('q') ?? '');
+  // useSearch() must run at the top level on every render; calling it inside the useState initializer
+  // (which only runs on mount) changed the hook order on the next render and crashed the page.
+  const search = useSearch();
+  const [q, setQ] = useState(() => new URLSearchParams(search).get('q') ?? '');
   const term = useDebounced(q.trim().toLowerCase().replace(/\s+/g, ' '), 220);
 
   // Keep ?q= in the address bar (shareable) without piling up history entries.

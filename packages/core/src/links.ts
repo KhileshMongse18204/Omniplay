@@ -1,8 +1,17 @@
 // Link field helpers shared by the API (admin CRUD) and the worker (bulk import),
 // so both write identical search_text and tags.
 
-/** Variant widths the worker encodes (AVIF + WebP each). apps/web's <Img> builds its srcset from the same list. */
-export const IMAGE_WIDTHS = [160, 320, 640, 960] as const;
+/**
+ * Logo variants the worker encodes (square, AVIF + WebP each). The largest is the normalised master size.
+ * Keep in sync with apps/web's <Logo> srcset and the admin previews (apps/admin/src/logo.ts).
+ */
+export const IMAGE_WIDTHS = [128, 256, 512] as const;
+
+/**
+ * Story posters: 9:16 portrait, AVIF + WebP at each width (height = width × 16/9). The largest is the master.
+ * Keep in sync with apps/web's story viewer srcset and apps/admin/src/poster.ts.
+ */
+export const POSTER_WIDTHS = [360, 720, 1080] as const;
 
 export const isHttpUrl = (u: string) => {
   try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; }

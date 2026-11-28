@@ -14,6 +14,7 @@ export type Jobs = {
   'link-check-batch': None;
   'link-check': { linkId: number };
   'image-process': { linkId: number; rawKey: string };
+  'story-poster': { storyId: number; rawKey: string };
   'import-links': { format: 'csv' | 'json'; content: string; mode: 'upsert' | 'skip'; actorId: number };
   sitemap: None;
   backup: None;

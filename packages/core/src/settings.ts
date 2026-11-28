@@ -42,6 +42,10 @@ export const DEFAULTS = {
     },
     smtp: { host: '', port: 587, secure: false, user: '', pass: '', from: '' },
   },
+  stories: {
+    // Categories with no live stories show their top sites as stories instead (the original behaviour).
+    autoFill: true,
+  },
 };
 
 export type Settings = typeof DEFAULTS;
@@ -54,6 +58,7 @@ const SECRETS: Record<Group, string[]> = {
   seo: [],
   automation: [],
   security: ['smtp.pass'],
+  stories: [],
 };
 
 type Obj = Record<string, unknown>;

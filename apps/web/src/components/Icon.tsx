@@ -1,13 +1,12 @@
 // Inline SVG icons: a few path strings in the bundle instead of an icon font or a request per icon.
 const paths = {
   home: 'M3 10.5 12 3l9 7.5V21h-6.5v-6h-5v6H3z',
-  play: 'M7 4.5v15l12.5-7.5z',
+  play: 'M7 4.5v15l12.5-7.5z', // the logo mark + loading splash
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8',
+  grid: 'M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z',
   palette: 'M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.8-1.8 0-1-.8-1.4-.8-2.3 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.8 17 3 12 3zM7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01',
   dice: 'M4 4h16v16H4zM8.5 8.5h.01M15.5 15.5h.01M12 12h.01M15.5 8.5h.01M8.5 15.5h.01',
   flag: 'M5 21V4h12l-2.5 4.5L17 13H5',
-  heart: 'M12 20.5S3.5 15.4 3.5 9.3A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 8.5 2.1c0 6.1-8.5 11.2-8.5 11.2z',
-  share: 'M12 3v12M7 8l5-5 5 5M5 13v8h14v-8',
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   close: 'M5 5l14 14M19 5 5 19',
   compass: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM15.5 8.5l-2 5-5 2 2-5z',

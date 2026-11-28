@@ -8,7 +8,7 @@ import { enqueue, queue } from '@omniplay/core/queue';
 import { dayKey } from '@omniplay/core/redis';
 import { categories, links } from '@omniplay/core/schema';
 import { getSettings } from '@omniplay/core/settings';
-import { mediaUrl, putObject, storageReady } from '@omniplay/core/storage';
+import { mediaUrl, putObject, uploadsReady } from '@omniplay/core/storage';
 import { escapeLike, pgCode } from '../../http.ts';
 import { categoryLabel, contentChanged, httpError, Id, LinkStatus, parentCategory } from './util.ts';
 
@@ -76,7 +76,7 @@ export const linkRoutes: FastifyPluginAsyncTypebox = async (app) => {
       ))
       .orderBy(...sorts[sort], desc(links.id))
       .limit(size).offset((page - 1) * size);
-    return { items: rows.map(({ total: _, ...r }) => r), total: rows[0]?.total ?? 0, pageSize: size, mediaUrl, uploads: storageReady };
+    return { items: rows.map(({ total: _, ...r }) => r), total: rows[0]?.total ?? 0, pageSize: size, mediaUrl, uploads: uploadsReady };
   });
 
   app.post('/links', { config: { role: 'editor' }, schema: { body: Body } }, async (req, reply) => {
@@ -142,13 +142,15 @@ export const linkRoutes: FastifyPluginAsyncTypebox = async (app) => {
       if (!categoryId) throw httpError(400, 'Pick a category');
       await db.update(links).set({ categoryId, updatedAt }).where(where).catch(badCategory);
     } else await db.update(links).set({ isFeatured: action === 'feature', updatedAt }).where(where);
-    await contentChanged(req.user.sub, `link.bulk.${action}`, `Bulk ${action}${status ? ` → ${status}` : ''} on ${ids.length} links`);
+    // "feature" is the internal name; staff see the flag as "Suggested".
+    const label = action === 'feature' ? 'mark suggested' : action === 'unfeature' ? 'unmark suggested' : action;
+    await contentChanged(req.user.sub, `link.bulk.${action}`, `Bulk ${label}${status ? ` → ${status}` : ''} on ${ids.length} links`);
     return { ok: true, count: ids.length };
   });
 
   // Thumbnail/favicon upload: store the raw file in R2, then let the worker encode the AVIF/WebP srcset variants.
   app.put('/links/:id/image', { config: { role: 'editor' }, bodyLimit: 5 * 1024 * 1024, schema: { params: Id } }, async (req, reply) => {
-    if (!storageReady) throw httpError(503, 'Uploads need Cloudflare R2: set the R2_* variables in .env');
+    if (!uploadsReady) throw httpError(503, 'Uploads need Cloudflare R2: set the R2_* variables in .env');
     const body = req.body as unknown;
     if (!Buffer.isBuffer(body) || !body.length) throw httpError(415, 'Send the image bytes with an image/* content type');
     const [l] = await db.select({ id: links.id }).from(links).where(eq(links.id, req.params.id));

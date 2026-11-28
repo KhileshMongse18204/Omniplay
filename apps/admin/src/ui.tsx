@@ -85,12 +85,12 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
 }
 
 /** Native <dialog>: focus trap, Esc and backdrop come built in. */
-export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Modal({ title, onClose, children, footer, wide, xl }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; xl?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   return (
     <dialog ref={ref} onClose={onClose} aria-label={title}
-      className={cx('m-auto max-h-[90dvh] w-[min(94vw,520px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-xl', wide && 'w-[min(94vw,760px)]')}>
+      className={cx('m-auto max-h-[90dvh] w-[min(94vw,520px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-xl', wide && 'w-[min(94vw,760px)]', xl && 'w-[min(96vw,1040px)]')}>
       <header className="flex items-center justify-between border-b border-line px-5 py-3">
         <h2 className="text-[15px] font-semibold">{title}</h2>
         <Button variant="ghost" aria-label="Close" onClick={onClose} className="px-2">✕</Button>
@@ -174,4 +174,11 @@ export function useAction() {
     try { await fn(); if (ok) notify(ok); return true; } catch (e) { notify((e as Error).message, 'critical'); return false; } finally { setBusy(false); }
   };
   return { busy, run };
+}
+
+/** The value, once it has stopped changing for `ms` (search boxes). */
+export function useDebounced<T>(value: T, ms: number) {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
 }

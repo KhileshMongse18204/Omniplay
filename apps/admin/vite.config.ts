@@ -13,5 +13,7 @@ const minifyHtml = (): Plugin => ({
 export default defineConfig({
   plugins: [react(), tailwindcss(), minifyHtml()],
   build: { target: 'es2022', modulePreload: { polyfill: false }, sourcemap: false },
-  server: { port: 5174 },
+  // 127.0.0.1, not "localhost": on Windows Vite would bind IPv6 [::1] only. ADMIN_ORIGIN must match this host
+  // exactly, and the SameSite=Strict refresh cookie needs the same host as VITE_API_URL (127.0.0.1:3000).
+  server: { host: '127.0.0.1', port: 5174 },
 });

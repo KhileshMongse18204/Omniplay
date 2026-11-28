@@ -63,7 +63,7 @@ export function TopNav() {
     return () => window.removeEventListener('keydown', onKey);
   }, [navigate]);
 
-  const links: [string, string][] = [['/', 'Home'], ['/feed', 'Feed'], ['/search', 'Search']];
+  const links: [string, string][] = [['/', 'Home'], ['/search', 'Search']];
   return (
     <header className="glass sticky top-0 z-40 border-b-[2.5px] border-line">
       <div className="mx-auto flex h-[60px] max-w-7xl items-center gap-3 px-4">
@@ -86,6 +86,11 @@ export function TopNav() {
             <Icon name="compass" size={14} /> {explored}/{tops}
           </span>
           <SurpriseButton className="btn btn-accent hidden py-2 text-sm md:inline-flex" />
+          {/* Below lg there's no category sidebar, so the full category tree opens in a sheet from here. */}
+          <button type="button" onClick={() => ui.set({ categoriesOpen: true })} aria-haspopup="dialog"
+            className="btn label gap-1.5 px-2.5 py-2 lg:hidden">
+            <Icon name="grid" size={15} /> Categories
+          </button>
           <button type="button" onClick={() => ui.set({ themeOpen: true })} aria-label="Personalise colours" className="btn p-2">
             <Icon name="palette" size={18} />
           </button>
@@ -97,7 +102,6 @@ export function TopNav() {
 
 const TABS: { href: string; label: string; icon: IconName }[] = [
   { href: '/', label: 'Home', icon: 'home' },
-  { href: '/feed', label: 'Feed', icon: 'play' },
   { href: '/search', label: 'Search', icon: 'search' },
 ];
 
@@ -110,7 +114,7 @@ export function BottomTabs() {
       <Link key={t.href} href={t.href} aria-current={active ? 'page' : undefined}
         className={`relative flex flex-1 flex-col items-center gap-0.5 py-1.5 ${active ? 'text-accent-ink' : 'text-muted'}`}>
         {active && <m.span layoutId="tab-pill" transition={{ type: 'spring', stiffness: 500, damping: 34 }} className="absolute inset-0 -z-10 bg-accent" />}
-        <Icon name={t.icon} size={20} filled={t.icon === 'play' && active} />
+        <Icon name={t.icon} size={20} />
         <span className="label text-[9.5px]">{t.label}</span>
       </Link>
     );
@@ -119,17 +123,12 @@ export function BottomTabs() {
     <nav aria-label="App" className="glass fixed inset-x-3 bottom-3 z-40 flex items-center border-[2.5px] border-line p-1.5 shadow-[4px_4px_0_var(--line)] md:hidden"
       style={{ marginBottom: 'env(safe-area-inset-bottom)' }}>
       {tab(TABS[0])}
-      {tab(TABS[1])}
       <m.button type="button" aria-label="Surprise me" whileTap={{ rotate: 90, scale: 0.9 }} transition={{ type: 'spring', stiffness: 400, damping: 15 }}
         onClick={() => ui.set({ surprise: true })}
         className="mx-1 -mt-7 grid size-14 shrink-0 place-items-center border-[2.5px] border-line bg-accent text-accent-ink shadow-[4px_4px_0_var(--line)]">
         <Icon name="dice" size={26} />
       </m.button>
-      {tab(TABS[2])}
-      <button type="button" onClick={() => ui.set({ themeOpen: true })} className="flex flex-1 flex-col items-center gap-0.5 py-1.5 text-muted">
-        <Icon name="palette" size={20} />
-        <span className="label text-[9.5px]">Theme</span>
-      </button>
+      {tab(TABS[1])}
     </nav>
   );
 }
