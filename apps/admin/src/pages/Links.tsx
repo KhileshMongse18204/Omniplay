@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearch } from 'wouter';
+import { useLocation, useSearch } from 'wouter';
 import { api, can, download, useApi, useAuth } from '../api';
 import { analyse, autoCrop, exportLogo, loadImage, type Analysis, type Crop } from '../logo';
 import { LogoEditor } from '../LogoEditor';
@@ -48,7 +48,18 @@ export default function Links() {
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   useEffect(() => setSelected(new Set()), [list.data]);
-  const [editing, setEditing] = useState<Row | 'new' | null>(null);
+  // Requests → "Add as link" arrives as ?new=1&url=…&title=…&category=…&request=<id>: open the editor
+  // prefilled; saving marks that suggestion as added. The query is dropped when the editor closes.
+  const [, navigate] = useLocation();
+  const [prefill, setPrefill] = useState<Prefill | null>(() => (initial.get('new') ? {
+    title: initial.get('title') ?? '', url: initial.get('url') ?? '',
+    categoryId: Number(initial.get('category')) || 0, requestId: Number(initial.get('request')) || 0,
+  } : null));
+  const [editing, setEditing] = useState<Row | 'new' | null>(prefill ? 'new' : null);
+  const closeEditor = () => {
+    setEditing(null);
+    if (prefill) { setPrefill(null); navigate('/links', { replace: true }); }
+  };
   const [importing, setImporting] = useState(false);
   const { busy, run } = useAction();
 
@@ -156,17 +167,24 @@ export default function Links() {
       </div>
 
       {editing && cats.data && (
-        <LinkEditor link={editing === 'new' ? null : editing} cats={cats.data} uploads={!!list.data?.uploads} mediaUrl={list.data?.mediaUrl ?? ''}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />
+        <LinkEditor link={editing === 'new' ? null : editing} prefill={editing === 'new' ? prefill : null} cats={cats.data}
+          uploads={!!list.data?.uploads} mediaUrl={list.data?.mediaUrl ?? ''}
+          onClose={closeEditor} onSaved={() => { closeEditor(); list.reload(); }} />
       )}
       {importing && <ImportDialog onClose={() => setImporting(false)} onDone={list.reload} />}
     </div>
   );
 }
 
-function LinkEditor({ link, cats, uploads, mediaUrl, onClose, onSaved }: { link: Row | null; cats: Cat[]; uploads: boolean; mediaUrl: string; onClose: () => void; onSaved: () => void }) {
+type Prefill = { title: string; url: string; categoryId: number; requestId: number };
+
+function LinkEditor({ link, prefill, cats, uploads, mediaUrl, onClose, onSaved }: {
+  link: Row | null; prefill: Prefill | null; cats: Cat[]; uploads: boolean; mediaUrl: string; onClose: () => void; onSaved: () => void;
+}) {
+  const suggestedCategory = prefill && cats.some((c) => c.id === prefill.categoryId) ? prefill.categoryId : undefined;
   const [form, setForm] = useState({
-    title: link?.title ?? '', url: link?.url ?? 'https://', categoryId: link?.categoryId ?? cats.find((c) => c.parentId)?.id ?? cats[0]?.id ?? 0,
+    title: link?.title ?? prefill?.title ?? '', url: link?.url ?? (prefill?.url || 'https://'),
+    categoryId: link?.categoryId ?? suggestedCategory ?? cats.find((c) => c.parentId)?.id ?? cats[0]?.id ?? 0,
     description: link?.description ?? '', tags: link?.tags.join(', ') ?? '', status: link?.status ?? ('draft' as LinkStatus), isFeatured: link?.isFeatured ?? false,
   });
   // A newly picked logo, being cropped/resized in the editor. It's uploaded (as the edited 512×512 PNG) on Save.
@@ -200,7 +218,10 @@ function LinkEditor({ link, cats, uploads, mediaUrl, onClose, onSaved }: { link:
       if (link) await api(`/links/${id}`, { method: 'PATCH', json: body });
       // Raw bytes, not multipart: the edited square PNG goes to storage and the worker encodes the variants.
       if (logo) await api(`/links/${id}/image`, { method: 'PUT', body: await exportLogo(logo.img, logo.analysis, logo.crop), type: 'image/png' });
-      notify(logo ? 'Saved. The logo is processing and appears in a few seconds' : 'Saved');
+      // Came from a visitor's suggestion: mark it added (the link itself is already saved, so don't fail on this).
+      const marked = !link && !!prefill?.requestId
+        && await api(`/submissions/${prefill.requestId}`, { method: 'PATCH', json: { status: 'added' } }).then(() => true, () => false);
+      notify(`${logo ? 'Saved. The logo is processing and appears in a few seconds' : 'Saved'}${marked ? ' · suggestion marked as added' : ''}`);
       onSaved();
     } catch (e) {
       setError((e as Error).message); // shown inline, next to the form

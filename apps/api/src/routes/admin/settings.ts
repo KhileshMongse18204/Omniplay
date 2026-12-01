@@ -4,18 +4,28 @@ import { CACHE_PREFIX, clearCache } from '@omniplay/core/cache';
 import { createMailer } from '@omniplay/core/mail';
 import { enqueue, syncSchedules } from '@omniplay/core/queue';
 import { redis } from '@omniplay/core/redis';
-import { GROUPS, getSettings, maskSecrets, saveSettings, type Group, type Settings } from '@omniplay/core/settings';
+import {
+  CURRENCIES, GROUPS, PAYMENT_TYPES, SOCIAL_PLATFORMS, getSettings, maskSecrets, saveSettings, type Group, type Settings,
+} from '@omniplay/core/settings';
 import { listObjects, storageReady } from '@omniplay/core/storage';
 import { httpError } from './util.ts';
 
 // System settings (owner only): external API keys + connection tests, caching (Cloudflare purge, Redis keys,
 // page sizes), SEO (meta, scripts, sitemap, ads.txt), automation (link checker, backups) and security
-// (maintenance, rate limits, registration rules, SMTP).
+// (maintenance, rate limits, registration rules, SMTP), the public social/community links and the
+// Support page (amounts, payment details, donors).
 
 const Str = (max: number) => Type.String({ maxLength: max });
 const Int = (minimum: number, maximum: number) => Type.Integer({ minimum, maximum });
 const Part = (props: Record<string, TSchema>) => Type.Partial(Type.Object(props, { additionalProperties: false }));
 const Lit = <T extends string>(...v: T[]) => Type.Union(v.map((x) => Type.Literal(x)));
+const Row = (props: Record<string, TSchema>) => Type.Object(props, { additionalProperties: false });
+const Pattern = (max: number, pattern: string) => Type.String({ maxLength: max, pattern });
+// Public hrefs: http(s) or empty, never javascript:/data:. `{amount}` is allowed (payment links fill it in).
+const Url = Pattern(500, '^(https?://[^\\s]+)?$');
+const Email = Pattern(200, '^([^\\s@]+@[^\\s@]+\\.[^\\s@]+)?$'); // or empty
+const Money = Type.Number({ minimum: 1, maximum: 10_000_000 });
+const CurrencyCfg = Part({ enabled: Type.Boolean(), custom: Type.Boolean(), tiers: Type.Array(Row({ amount: Money, emoji: Str(16), note: Str(60) }), { maxItems: 6 }) });
 
 // Validation at the trust boundary: each group's PATCH body is a deep-partial with ranges,
 // so a typo can't set the page size to 1e9 or the rate limit to 0.
@@ -43,7 +53,44 @@ const schemas: Record<Group, TSchema> = {
     smtp: Part({ host: Str(200), port: Int(1, 65_535), secure: Type.Boolean(), user: Str(200), pass: Str(500), from: Str(200) }),
   }),
   stories: Part({ autoFill: Type.Boolean() }),
+  // The whole list is replaced on save (order = display order). URLs must be http(s) or empty, so an
+  // admin typo or a pasted javascript: URL can never reach a public href.
+  social: Part({
+    links: Type.Array(Type.Object({
+      platform: Lit(...SOCIAL_PLATFORMS),
+      caption: Str(24),
+      label: Str(40),
+      url: Url,
+      enabled: Type.Boolean(),
+    }, { additionalProperties: false }), { maxItems: 12 }),
+  }),
+  // Lists are replaced whole on save; list order is display order. Payment fields are pattern-checked so a
+  // typo (a space in a wallet address, a UPI ID without @) is caught here, not by a donor's failed payment.
+  about: Part({ contactEmail: Email, dmcaEmail: Email, reviewTime: Str(40), dmcaTime: Str(40), requestsOpen: Type.Boolean() }),
+  support: Part({
+    enabled: Type.Boolean(), title: Str(80), intro: Str(500), thanks: Str(500),
+    contactEmail: Email,
+    defaultCurrency: Lit(...CURRENCIES),
+    currencies: Part({ INR: CurrencyCfg, USD: CurrencyCfg }),
+    methods: Type.Array(Row({
+      type: Lit(...PAYMENT_TYPES), label: Str(40), currency: Lit(...CURRENCIES, 'any'), enabled: Type.Boolean(),
+      upiId: Pattern(100, '^([a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+)?$'), payeeName: Str(60),
+      network: Str(40), address: Pattern(200, '^[a-zA-Z0-9:._-]*$'),
+      url: Url, details: Str(1000), note: Str(200),
+    }), { maxItems: 12 }),
+    donors: Type.Array(Row({
+      name: Str(60), amount: Money, currency: Lit(...CURRENCIES), method: Str(40),
+      date: Pattern(10, '^(\\d{4}-\\d{2}-\\d{2})?$'),
+      featured: Type.Boolean(), verified: Type.Boolean(), visible: Type.Boolean(),
+    }), { maxItems: 500 }),
+    reasons: Type.Array(Row({ emoji: Str(16), title: Str(60), text: Str(200) }), { maxItems: 8 }),
+    faq: Type.Array(Row({ q: Str(150), a: Str(1000) }), { maxItems: 20 }),
+  }),
 };
+
+// Groups that public responses (bootstrap, /v1/support, /v1/about…) are built from: saving one rebuilds the
+// public cache. (/v1/about quotes the link-checker schedule, hence automation.)
+const PUBLIC_GROUPS = new Set<Group>(['seo', 'security', 'performance', 'stories', 'social', 'support', 'about', 'automation']);
 
 const get = async (url: string, headers: Record<string, string> = {}) => {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
@@ -93,7 +140,8 @@ export const settingsRoutes: FastifyPluginAsyncTypebox = async (app) => {
     Object.fromEntries(await Promise.all(GROUPS.map(async (g) => [g, maskSecrets(g, await getSettings(g))]))));
 
   for (const group of GROUPS) {
-    app.patch(`/settings/${group}`, { ...owner, schema: { body: schemas[group] } }, async (req) => {
+    // 256 KB instead of the global 64 KB: a full donors list or the SEO scripts + ads.txt can be larger.
+    app.patch(`/settings/${group}`, { ...owner, bodyLimit: 256 * 1024, schema: { body: schemas[group] } }, async (req) => {
       if (group === 'automation') {
         // Apply the schedule before saving: an invalid cron fails here with a 400, not later inside the worker.
         const next = structuredClone(await getSettings('automation'));
@@ -104,7 +152,7 @@ export const settingsRoutes: FastifyPluginAsyncTypebox = async (app) => {
       }
       const saved = await saveSettings(group, req.body, req.user.sub);
       // Bootstrap/listing responses embed these values: rebuild the public cache.
-      if (group === 'seo' || group === 'security' || group === 'performance' || group === 'stories') await clearCache().catch(() => 0);
+      if (PUBLIC_GROUPS.has(group)) await clearCache().catch(() => 0);
       void logActivity(req.user.sub, 'settings.update', `Updated ${group} settings`);
       return maskSecrets(group, saved);
     });

@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 import { m, useDragControls } from 'motion/react';
 import { Link, useLocation } from 'wouter';
 import { useBoot, useCategories, useCategoryTree } from '../boot';
+import { ABOUT_PAGES } from '../components/AboutNav';
 import { Icon } from '../components/Icon';
+import { BeatingHeart, ShinyText, sparkle } from '../components/Love';
 import { ui } from '../store';
 
 // Phones/tablets: the desktop sidebar's full category tree (every category with its subcategories) in a
@@ -90,6 +92,28 @@ export default function CategorySheet() {
               </li>
             ))}
           </ul>
+
+          {/* Phones have no top nav: this sheet is their menu for the About pages too. */}
+          <nav aria-label="About OmniPlay" className="mt-6 border-t-[2.5px] border-line pt-5">
+            <p className="label text-muted">About OmniPlay</p>
+            <ul className="mt-3 grid grid-cols-2 gap-2">
+              {ABOUT_PAGES.map((p) => (
+                <li key={p.href}>
+                  <Link href={p.href} onClick={close} aria-current={location === p.href ? 'page' : undefined}
+                    className={`flex h-full items-center gap-2 border-2 border-line px-3 py-2.5 text-[13px] font-bold ${location === p.href ? 'bg-accent text-accent-ink' : 'bg-bg'}`}>
+                    <Icon name={p.icon} size={15} /> {p.label}
+                  </Link>
+                </li>
+              ))}
+              {boot.site.support && (
+                <li>
+                  <Link href="/support" onClick={close} {...sparkle} className="flex h-full items-center gap-2 border-2 border-line bg-bg px-3 py-2.5 text-[13px] font-bold">
+                    <BeatingHeart size={15} /> <ShinyText>Support us</ShinyText>
+                  </Link>
+                </li>
+              )}
+            </ul>
+          </nav>
         </div>
       </m.div>
     </>

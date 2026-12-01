@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { applyCursors } from './cursors';
 import { local } from './store';
 
 // Personalised themes: a base theme (CSS-variable set) plus an accent colour. Applying one is a single
@@ -22,6 +23,7 @@ export function setPrefs(patch: Partial<Prefs>) {
   const root = document.documentElement;
   root.dataset.theme = prefs.theme;
   root.style.setProperty('--accent', prefs.accent);
+  applyCursors(); // cursor colours follow the theme + accent
   local.set(KEY, prefs);
   subs.forEach((f) => f());
 }

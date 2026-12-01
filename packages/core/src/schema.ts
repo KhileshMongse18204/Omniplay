@@ -14,6 +14,7 @@ export const reportStatus = pgEnum('report_status', ['open', 'resolved', 'dismis
 export const storyType = pgEnum('story_type', ['movie', 'series', 'game', 'anime', 'music', 'book', 'other']);
 export const storyAvailability = pgEnum('story_availability', ['out_now', 'coming_soon']);
 export const storyStatus = pgEnum('story_status', ['draft', 'published']);
+export const submissionStatus = pgEnum('submission_status', ['pending', 'added', 'rejected']);
 
 const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();
 
@@ -105,6 +106,25 @@ export const reports = pgTable('reports', {
   index('reports_queue_idx').on(t.status, t.createdAt), // moderation queue
   index('reports_link_idx').on(t.linkId, t.status), // join to links + per-link resolve
   index('reports_resolved_by_idx').on(t.resolvedBy),
+]);
+
+// "Suggest a website" form on the public Request page. Editors review the queue and add good ones as links.
+export const submissions = pgTable('submissions', {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  url: varchar({ length: 500 }).notNull(),
+  title: varchar({ length: 120 }).notNull(),
+  categoryId: integer().references(() => categories.id, { onDelete: 'set null' }),
+  note: varchar({ length: 1000 }).notNull().default(''),
+  contact: varchar({ length: 200 }).notNull().default(''), // optional email/Discord, to say when it's live
+  ipHash: varchar({ length: 64 }).notNull(), // daily-rotating HMAC, never the raw IP
+  status: submissionStatus().notNull().default('pending'),
+  reviewedBy: integer().references(() => users.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  index('submissions_queue_idx').on(t.status, t.createdAt), // review queue
+  index('submissions_category_idx').on(t.categoryId),
+  index('submissions_reviewed_by_idx').on(t.reviewedBy),
 ]);
 
 // Stories: one release (a new movie, game, series…) on one of the directory's websites, shown full-screen on

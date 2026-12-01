@@ -9,6 +9,7 @@ import { reportRoutes } from './reports.ts';
 import { settingsRoutes } from './settings.ts';
 import { staffRoutes } from './staff.ts';
 import { storyRoutes } from './stories.ts';
+import { submissionRoutes } from './submissions.ts';
 
 export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
   // Admin responses are per-user and live: never let a browser or the CDN cache them.
@@ -27,6 +28,7 @@ export const adminRoutes: FastifyPluginAsyncTypebox = async (app) => {
     await secured.register(linkRoutes);
     await secured.register(storyRoutes);
     await secured.register(reportRoutes);
+    await secured.register(submissionRoutes);
     await secured.register(analyticsRoutes);
     await secured.register(settingsRoutes);
     await secured.register(staffRoutes);

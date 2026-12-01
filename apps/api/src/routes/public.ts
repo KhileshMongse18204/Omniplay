@@ -3,10 +3,10 @@ import { and, arrayContains, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '@omniplay/core/db';
 import { enqueue } from '@omniplay/core/queue';
 import { DAY_TTL, K, dayKey, redis } from '@omniplay/core/redis';
-import { categories, links, reports } from '@omniplay/core/schema';
-import { getSettings } from '@omniplay/core/settings';
+import { categories, links, reports, submissions } from '@omniplay/core/schema';
+import { CURRENCIES, getSettings, methodReady } from '@omniplay/core/settings';
 import { mediaUrl } from '@omniplay/core/storage';
-import { escapeLike, pgCode, visitor } from '../http.ts';
+import { escapeLike, HOST_RE, pgCode, siteHost, visitor } from '../http.ts';
 
 // Public read API for the SPA. Every read is Redis-cached (config.cache) and edge-cacheable; every
 // write is a fire-and-forget Redis counter that the worker flushes to Postgres once a minute.
@@ -48,6 +48,22 @@ const visibleCategoryIds = (slug?: string) => sql`(
   ${slug ? sql`AND (c.slug = ${slug} OR p.slug = ${slug})` : sql``})`;
 const listed = (slug?: string) => and(eq(links.status, 'active'), sql`${links.categoryId} IN ${visibleCategoryIds(slug)}`);
 
+const S = Type.String();
+const SupportRes = Type.Object({
+  enabled: Type.Boolean(), title: S, intro: S, thanks: S, contactEmail: S, defaultCurrency: S,
+  currencies: Type.Array(Type.Object({
+    code: S, custom: Type.Boolean(), tiers: Type.Array(Type.Object({ amount: Type.Number(), emoji: S, note: S })),
+  })),
+  methods: Type.Array(Type.Object({
+    type: S, label: S, currency: S, upiId: S, payeeName: S, network: S, address: S, url: S, details: S, note: S,
+  })),
+  donors: Type.Array(Type.Object({
+    name: S, amount: Type.Number(), currency: S, method: S, date: S, featured: Type.Boolean(), verified: Type.Boolean(),
+  })),
+  reasons: Type.Array(Type.Object({ emoji: S, title: S, text: S })),
+  faq: Type.Array(Type.Object({ q: S, a: S })),
+});
+
 const Slug = Type.String({ maxLength: 80, pattern: '^[a-z0-9-]+$' });
 const Reason = Type.Union([Type.Literal('dead'), Type.Literal('wrong_link'), Type.Literal('malicious')]);
 const fail = (what: string) => (err: unknown) => console.warn(`${what} failed`, err);
@@ -71,6 +87,7 @@ export const publicRoutes: FastifyPluginAsyncTypebox = async (app) => {
             title: Type.String(), description: Type.String(), ogImage: Type.String(),
             headScripts: Type.String(), bodyScripts: Type.String(), mediaUrl: Type.String(), pageSize: Type.Integer(),
             maintenance: Type.Object({ enabled: Type.Boolean(), message: Type.String() }),
+            support: Type.Boolean(), // the Support page is on: show its nav link
           }),
           categories: Type.Array(Type.Object({
             id: Type.Integer(), parentId: Type.Union([Type.Integer(), Type.Null()]), slug: Type.String(), name: Type.String(),
@@ -78,12 +95,14 @@ export const publicRoutes: FastifyPluginAsyncTypebox = async (app) => {
           })),
           trending: Type.Array(Type.Integer()),
           stats: Type.Object({ links: Type.Integer(), categories: Type.Integer() }),
+          social: Type.Array(Type.Object({ platform: Type.String(), caption: Type.String(), label: Type.String(), url: Type.String() })),
         }),
       },
     },
   }, async () => {
-    const [seo, security, perf, trending, cats] = await Promise.all([
-      getSettings('seo'), getSettings('security'), getSettings('performance'), redis.get(K.trending),
+    const [seo, security, perf, social, support, trending, cats] = await Promise.all([
+      getSettings('seo'), getSettings('security'), getSettings('performance'), getSettings('social'), getSettings('support'),
+      redis.get(K.trending),
       db.select({
         id: categories.id, parentId: categories.parentId, slug: categories.slug, name: categories.name,
         description: categories.description, icon: categories.icon, color: categories.color,
@@ -101,10 +120,32 @@ export const publicRoutes: FastifyPluginAsyncTypebox = async (app) => {
       site: {
         title: seo.title, description: seo.description, ogImage: seo.ogImage, headScripts: seo.headScripts,
         bodyScripts: seo.bodyScripts, mediaUrl, pageSize: perf.publicPageSize, maintenance: security.maintenance,
+        support: support.enabled,
       },
       categories: cats,
       trending: trending ? (JSON.parse(trending) as { id: number }[]).map((t) => t.id) : [],
       stats: { links: total, categories: cats.length },
+      // A Donate link left without a URL points at our own Support page (when it's on). Schema drops `enabled`.
+      social: social.links
+        .map((l) => (l.platform === 'donate' && !l.url && support.enabled ? { ...l, url: '/support' } : l))
+        .filter((l) => l.enabled && l.url),
+    };
+  });
+
+  // The Support page: only what's public and ready. Payment methods appear once their payable field is
+  // filled in; donors once marked visible. When the page is off, nothing but `enabled: false` is sent.
+  app.get('/v1/support', { config: { cache: 60 }, schema: { response: { 200: SupportRes } } }, async () => {
+    const s = await getSettings('support');
+    if (!s.enabled) {
+      return { enabled: false, title: '', intro: '', thanks: '', contactEmail: '', defaultCurrency: '', currencies: [], methods: [], donors: [], reasons: [], faq: [] };
+    }
+    return {
+      ...s,
+      currencies: CURRENCIES.filter((c) => s.currencies[c].enabled).map((code) => ({ code, ...s.currencies[code] })),
+      methods: s.methods.filter(methodReady),
+      donors: s.donors.filter((d) => d.visible),
+      reasons: s.reasons.filter((r) => r.title.trim()),
+      faq: s.faq.filter((f) => f.q.trim()),
     };
   });
 
@@ -264,6 +305,68 @@ export const publicRoutes: FastifyPluginAsyncTypebox = async (app) => {
       }
     }
     return reply.code(202).send();
+  });
+
+  // About section facts: contact details and the owner's response times, plus the live link-checker schedule
+  // that the Methodology page quotes (so the page never promises more than the worker actually does).
+  app.get('/v1/about', {
+    config: { cache: 300 },
+    schema: {
+      response: {
+        200: Type.Object({
+          contactEmail: S, dmcaEmail: S, reviewTime: S, dmcaTime: S, requestsOpen: Type.Boolean(),
+          linkCheck: Type.Object({ enabled: Type.Boolean(), recheckHours: Type.Integer(), failureThreshold: Type.Integer() }),
+        }),
+      },
+    },
+  }, async () => {
+    const [about, { linkCheck }] = await Promise.all([getSettings('about'), getSettings('automation')]);
+    return { ...about, dmcaEmail: about.dmcaEmail || about.contactEmail, linkCheck };
+  });
+
+  // "Suggest a website". Rate-limited per IP like reports. A hidden honeypot field catches form-filling bots;
+  // they get the same 202 as people and nothing is stored. Sites already listed say so; a site already
+  // waiting in the queue isn't stored twice. (Host matching scans links once: fine at directory scale.)
+  app.post('/v1/submissions', {
+    config: {
+      rateLimit: { max: async () => (await getSettings('security')).rateLimits.reportsPerHour, timeWindow: 3_600_000 },
+    },
+    schema: {
+      body: Type.Object({
+        url: Type.String({ maxLength: 500, pattern: '^https?://[^\\s]+$' }),
+        title: Type.String({ maxLength: 120, pattern: '\\S' }),
+        categoryId: Type.Optional(Type.Union([Type.Integer({ minimum: 1 }), Type.Null()])),
+        note: Type.Optional(Type.String({ maxLength: 1000 })),
+        contact: Type.Optional(Type.String({ maxLength: 200 })),
+        website: Type.Optional(Type.String({ maxLength: 200 })), // honeypot: hidden from people, filled by bots
+      }, { additionalProperties: false }),
+      response: { 202: Type.Object({ listed: Type.Boolean() }), '4xx': Type.Object({ error: Type.String() }) },
+    },
+  }, async (req, reply) => {
+    if (!(await getSettings('about')).requestsOpen) {
+      return reply.code(403).send({ error: 'Suggestions are paused right now. Please try again later.' });
+    }
+    const { url, title, categoryId = null, note = '', contact = '', website = '' } = req.body;
+    if (website) return reply.code(202).send({ listed: false });
+    let host: string;
+    try { host = siteHost(url.trim()); } catch { return reply.code(400).send({ error: "That doesn't look like a website address." }); }
+
+    const [listed] = await db.execute(sql`
+      SELECT 1 FROM links WHERE status = 'active' AND substring(lower(url) from ${HOST_RE}) = ${host} LIMIT 1`);
+    if (listed) return reply.code(202).send({ listed: true });
+    const [queued] = await db.execute(sql`
+      SELECT 1 FROM submissions WHERE status = 'pending' AND substring(lower(url) from ${HOST_RE}) = ${host} LIMIT 1`);
+    if (!queued) {
+      try {
+        await db.insert(submissions).values({
+          url: url.trim(), title: title.trim(), categoryId, note: note.trim(), contact: contact.trim(), ipHash: visitor(req),
+        });
+      } catch (err) {
+        if (pgCode(err) === '23503') return reply.code(400).send({ error: 'Please pick a category from the list.' });
+        throw err;
+      }
+    }
+    return reply.code(202).send({ listed: false });
   });
 
   // Served on the site's own domain via a Cloudflare Pages Function proxy (apps/web/functions).

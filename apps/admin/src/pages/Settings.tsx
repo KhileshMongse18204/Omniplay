@@ -1,26 +1,13 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { API, api, useApi } from '../api';
+import { listOps, RowActions, Section, urlOk, useGroup, type Obj } from '../settings-form';
 import { Button, Card, Empty, ErrorNote, Field, fmt, Input, notify, PageHeader, Select, Status, Table, Tabs, Td, Textarea, Toggle, useAction } from '../ui';
 
 // System settings, one tab per group. Each tab edits a local draft and PATCHes only its own group.
 // Secret fields come back masked: leave the dots to keep the saved value, or clear the field to remove it.
+// (The Support page's settings group has its own admin page: pages/Support.tsx.)
 
-type Obj = Record<string, any>; // settings JSON; the API validates every field
-type GroupId = 'apis' | 'performance' | 'seo' | 'automation' | 'security';
-
-function setIn(obj: Obj, path: string[], value: unknown): Obj {
-  const [k, ...rest] = path;
-  return { ...obj, [k]: rest.length ? setIn(obj[k] ?? {}, rest, value) : value };
-}
-
-function useGroup(all: Obj | null, group: GroupId, onSaved: (v: Obj) => void) {
-  const [draft, setDraft] = useState<Obj | null>(null);
-  useEffect(() => { if (all) setDraft(all[group]); }, [all, group]);
-  const { busy, run } = useAction();
-  const set = (path: string, value: unknown) => setDraft((d) => setIn(d ?? {}, path.split('.'), value));
-  const save = () => run(async () => onSaved(await api<Obj>(`/settings/${group}`, { method: 'PATCH', json: draft })), 'Settings saved');
-  return { draft, set, save, busy };
-}
+type GroupId = 'apis' | 'performance' | 'seo' | 'social' | 'about' | 'automation' | 'security';
 
 function TestButton({ provider, label = 'Test connection' }: { provider: string; label?: string }) {
   const [res, setRes] = useState<{ ok: boolean; message: string } | null>(null);
@@ -43,15 +30,6 @@ const Secret = ({ value, onChange }: { value: string; onChange: (v: string) => v
 const secretHint = 'Saved keys show as dots. Leave them to keep the key, or clear the field to remove it.';
 const num = (v: string) => (v === '' ? 0 : Number(v));
 
-function Section({ title, children, footer }: { title: string; children: ReactNode; footer?: ReactNode }) {
-  return (
-    <Card title={title} className="mb-4">
-      <div className="grid gap-3 md:grid-cols-2">{children}</div>
-      {footer && <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">{footer}</div>}
-    </Card>
-  );
-}
-
 export default function Settings() {
   const [tab, setTab] = useState<GroupId>('apis');
   const { data, error, reload } = useApi<Obj>('/settings');
@@ -64,6 +42,7 @@ export default function Settings() {
       <PageHeader title="Settings" description="Owner only. Changes apply across the API and worker within ~10 seconds." />
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: 'apis', label: 'External APIs' }, { id: 'performance', label: 'Caching & performance' }, { id: 'seo', label: 'SEO & analytics' },
+        { id: 'social', label: 'Social links' }, { id: 'about', label: 'About & DMCA' },
         { id: 'automation', label: 'Cron jobs & automation' }, { id: 'security', label: 'Security & access' },
       ]} />
       <ErrorNote>{error}</ErrorNote>
@@ -72,6 +51,8 @@ export default function Settings() {
           {tab === 'apis' && <ApisTab all={all} onSaved={onSaved('apis')} />}
           {tab === 'performance' && <PerformanceTab all={all} onSaved={onSaved('performance')} />}
           {tab === 'seo' && <SeoTab all={all} onSaved={onSaved('seo')} />}
+          {tab === 'social' && <SocialTab all={all} onSaved={onSaved('social')} />}
+          {tab === 'about' && <AboutTab all={all} onSaved={onSaved('about')} />}
           {tab === 'automation' && <AutomationTab all={all} onSaved={onSaved('automation')} />}
           {tab === 'security' && <SecurityTab all={all} onSaved={onSaved('security')} reload={reload} />}
         </>
@@ -185,6 +166,130 @@ function SeoTab({ all, onSaved }: TabProps) {
           <span className="text-xs text-muted">Also rebuilt daily at 04:00 UTC.</span>
         </div>
       </Card>
+    </>
+  );
+}
+
+// Same platform ids as SOCIAL_PLATFORMS in packages/core/src/settings.ts (the API rejects anything else).
+// caption/label are the suggested texts, applied when the platform changes unless the admin wrote their own.
+type Platform = 'discord' | 'telegram' | 'reddit' | 'x' | 'youtube' | 'instagram' | 'facebook' | 'github' | 'donate' | 'website';
+const PLATFORMS: { id: Platform; name: string; caption: string; label: string; example: string }[] = [
+  { id: 'discord', name: 'Discord', caption: 'Join', label: 'Discord', example: 'https://discord.gg/…' },
+  { id: 'telegram', name: 'Telegram', caption: 'Channel', label: 'Telegram', example: 'https://t.me/…' },
+  { id: 'reddit', name: 'Reddit', caption: 'Follow', label: 'Reddit', example: 'https://reddit.com/r/…' },
+  { id: 'x', name: 'X (Twitter)', caption: 'Follow', label: 'X', example: 'https://x.com/…' },
+  { id: 'youtube', name: 'YouTube', caption: 'Watch', label: 'YouTube', example: 'https://youtube.com/@…' },
+  { id: 'instagram', name: 'Instagram', caption: 'Follow', label: 'Instagram', example: 'https://instagram.com/…' },
+  { id: 'facebook', name: 'Facebook', caption: 'Like', label: 'Facebook', example: 'https://facebook.com/…' },
+  { id: 'github', name: 'GitHub', caption: 'Star', label: 'GitHub', example: 'https://github.com/…' },
+  { id: 'donate', name: 'Donate / support', caption: 'Support', label: 'Donate', example: 'https://ko-fi.com/…' },
+  { id: 'website', name: 'Other website', caption: 'Visit', label: 'Website', example: 'https://…' },
+];
+const MAX_SOCIAL = 12; // keep in sync with maxItems in apps/api/src/routes/admin/settings.ts
+type SocialRow = { platform: Platform; caption: string; label: string; url: string; enabled: boolean };
+
+function SocialTab({ all, onSaved }: TabProps) {
+  const { draft: d, set, save, busy } = useGroup(all, 'social', onSaved);
+  if (!d) return null;
+  const rows: SocialRow[] = d.links;
+  const ops = listOps(rows, (next) => set('links', next));
+  const edit = ops.edit;
+  const preset = (id: Platform) => PLATFORMS.find((p) => p.id === id) ?? PLATFORMS[PLATFORMS.length - 1];
+  const changePlatform = (i: number, id: Platform) => {
+    const r = rows[i], prev = preset(r.platform), next = preset(id);
+    edit(i, {
+      platform: id,
+      caption: !r.caption || r.caption === prev.caption ? next.caption : r.caption,
+      label: !r.label || r.label === prev.label ? next.label : r.label,
+    });
+  };
+  const add = () => {
+    const p = PLATFORMS.find((x) => !rows.some((r) => r.platform === x.id)) ?? preset('website');
+    ops.add({ platform: p.id, caption: p.caption, label: p.label, url: '', enabled: true });
+  };
+  // A Donate link with no URL points at the Support page while that page is on (see /v1/bootstrap).
+  const supportOn = !!all.support?.enabled;
+  const toSupport = (r: SocialRow) => r.platform === 'donate' && !r.url && supportOn;
+  const invalid = rows.some((r) => r.url && !urlOk(r.url));
+  const live = rows.filter((r) => r.enabled && (urlOk(r.url) || toSupport(r))).length;
+
+  return (
+    <Card title="Social & community links" className="mb-4" actions={<Status tone={live ? 'good' : 'neutral'}>{live} shown on the site</Status>}>
+      <p className="mb-3 text-[13px] text-secondary">
+        The Discord / Telegram / Reddit / Donate tiles on the home page, in this order. A link appears only while it's switched on
+        and has a URL. Visitors see changes within about a minute.
+      </p>
+      {rows.length === 0 ? <Empty>No links yet. Add one below.</Empty> : (
+        <Table head={['Platform', 'Caption', 'Label', 'URL', 'Visible', '']}>
+          {rows.map((r, i) => {
+            const bad = !!r.url && !urlOk(r.url);
+            const n = `Link ${i + 1}`;
+            return (
+              <tr key={i}>
+                <Td>
+                  <Select className="min-w-[150px]" value={r.platform} aria-label={`${n} platform`} onChange={(e) => changePlatform(i, e.target.value as Platform)}>
+                    {PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </Select>
+                </Td>
+                <Td><Input className="min-w-[90px]" value={r.caption} maxLength={24} aria-label={`${n} caption`} placeholder="Join" onChange={(e) => edit(i, { caption: e.target.value })} /></Td>
+                <Td><Input className="min-w-[110px]" value={r.label} maxLength={40} aria-label={`${n} label`} placeholder="Discord" onChange={(e) => edit(i, { label: e.target.value })} /></Td>
+                <Td className="w-full min-w-[260px]">
+                  <Input type="url" value={r.url} maxLength={500} aria-label={`${n} URL`} aria-invalid={bad} placeholder={preset(r.platform).example}
+                    className={bad ? 'border-critical-text' : ''} onChange={(e) => edit(i, { url: e.target.value.trim() })} />
+                  {bad && <span className="mt-1 block text-xs text-critical-text">Must start with https:// (or http://)</span>}
+                  {!r.url && r.enabled && (
+                    <span className="mt-1 block text-xs text-muted">{toSupport(r) ? 'Empty: links to your Support page' : 'Hidden until a URL is set'}</span>
+                  )}
+                </Td>
+                <Td><Toggle checked={r.enabled} onChange={(v) => edit(i, { enabled: v })} label="Show" /></Td>
+                <Td><RowActions i={i} count={rows.length} name={n} ops={ops} /></Td>
+              </tr>
+            );
+          })}
+        </Table>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <Button variant="primary" disabled={busy || invalid} onClick={save}>Save</Button>
+        <Button disabled={rows.length >= MAX_SOCIAL} onClick={add}>+ Add link</Button>
+        {invalid && <span className="text-xs text-critical-text">Fix the highlighted URL before saving.</span>}
+        {rows.length >= MAX_SOCIAL && <span className="text-xs text-muted">Up to {MAX_SOCIAL} links.</span>}
+      </div>
+    </Card>
+  );
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/; // same rule as the API
+
+function AboutTab({ all, onSaved }: TabProps) {
+  const { draft: d, set, save, busy } = useGroup(all, 'about', onSaved);
+  if (!d) return null;
+  const bad = (v: string) => !!v && !EMAIL_RE.test(v);
+  const invalid = bad(d.contactEmail) || bad(d.dmcaEmail);
+  const site = String(all.seo?.siteUrl ?? '').replace(/\/$/, '');
+  const view = (path: string, label: string) => <a className="text-xs text-accent" href={`${site}${path}`} target="_blank" rel="noreferrer">{label} ↗</a>;
+  return (
+    <>
+      <Section title="Contact details on the About pages"
+        footer={<><Button variant="primary" disabled={busy || invalid} onClick={save}>Save</Button>{view('/about', 'About us')}{view('/dmca', 'DMCA page')}</>}>
+        <Field label="Contact email (optional)" hint={bad(d.contactEmail) ? 'That email looks wrong.' : 'Shown on About us, Methodology and Request a site.'}>
+          <Input type="email" value={d.contactEmail} maxLength={200} aria-invalid={bad(d.contactEmail)} placeholder="hello@example.com" onChange={(e) => set('contactEmail', e.target.value.trim())} />
+        </Field>
+        <Field label="DMCA / takedown email" hint={bad(d.dmcaEmail) ? 'That email looks wrong.' : 'Where copyright notices go. Empty = use the contact email.'}>
+          <Input type="email" value={d.dmcaEmail} maxLength={200} aria-invalid={bad(d.dmcaEmail)} placeholder="dmca@example.com" onChange={(e) => set('dmcaEmail', e.target.value.trim())} />
+        </Field>
+        <Field label="Suggestions are reviewed within…" hint='Your promise, shown on Request a site and Benefits, e.g. "a few days".'>
+          <Input value={d.reviewTime} maxLength={40} onChange={(e) => set('reviewTime', e.target.value)} />
+        </Field>
+        <Field label="Complete DMCA notices are handled within…" hint='Shown on the DMCA page, e.g. "48 hours".'>
+          <Input value={d.dmcaTime} maxLength={40} onChange={(e) => set('dmcaTime', e.target.value)} />
+        </Field>
+      </Section>
+      <Section title="Request a site form" footer={<><Button variant="primary" disabled={busy || invalid} onClick={save}>Save</Button>{view('/request', 'Request a site')}</>}>
+        <div className="md:col-span-2 space-y-1">
+          <Toggle checked={d.requestsOpen} onChange={(v) => set('requestsOpen', v)} label="Accept new suggestions (when off, the form says suggestions are paused)" />
+          <p className="text-xs text-muted">Suggestions arrive in Requests. Each visitor can send as many per hour as “Link reports per hour” under Security & access.</p>
+        </div>
+      </Section>
     </>
   );
 }

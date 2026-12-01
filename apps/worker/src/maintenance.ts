@@ -24,7 +24,9 @@ export async function buildSitemap(): Promise<{ urls: number }> {
     SELECT c.slug FROM categories c LEFT JOIN categories p ON p.id = c.parent_id
     WHERE c.is_visible AND (p.id IS NULL OR p.is_visible) ORDER BY c.sort_order, c.id`);
   const today = dayKey();
-  const urls = [`${base}/`, ...[...cats].map((c) => `${base}/c/${c.slug}`)];
+  const support = (await getSettings('support')).enabled;
+  const pages = ['about', 'benefits', 'methodology', 'request', 'dmca', ...(support ? ['support'] : [])];
+  const urls = [`${base}/`, ...pages.map((p) => `${base}/${p}`), ...[...cats].map((c) => `${base}/c/${c.slug}`)];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${
     urls.map((u) => `  <url><loc>${xmlEscape(u)}</loc><lastmod>${today}</lastmod></url>`).join('\n')}\n</urlset>\n`;
   await redis.set(K.sitemap, xml);

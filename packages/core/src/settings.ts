@@ -8,6 +8,35 @@ import { settings as table } from './schema.ts';
 
 export const MASK = '••••••••'; // what the admin UI sees for a stored secret
 
+// Community/support links shown on the public site (hero "Join Discord", "Support Donate"…). The platform
+// picks the icon and brand colour; caption + label are the two lines of text. The web and admin apps keep
+// their own copy of this list (they don't import core), so add a platform in all three places.
+export const SOCIAL_PLATFORMS = ['discord', 'telegram', 'reddit', 'x', 'youtube', 'instagram', 'facebook', 'github', 'donate', 'website'] as const;
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+export type SocialLink = { platform: SocialPlatform; caption: string; label: string; url: string; enabled: boolean };
+
+// Support (donations) page. Money goes straight from the donor to the owner (UPI, crypto wallet, payment
+// link or bank transfer): no gateway, so nothing to reconcile here. Donors are added by hand once verified.
+export const CURRENCIES = ['INR', 'USD'] as const;
+export type Currency = (typeof CURRENCIES)[number];
+export const PAYMENT_TYPES = ['upi', 'crypto', 'link', 'bank'] as const;
+export type PaymentType = (typeof PAYMENT_TYPES)[number];
+export type SupportTier = { amount: number; emoji: string; note: string };
+/** One flat shape for every type; only the fields of its `type` are used (upi: upiId+payeeName, crypto:
+ * network+address, link: url, bank: details). */
+export type PaymentMethod = {
+  type: PaymentType; label: string; currency: Currency | 'any'; enabled: boolean;
+  upiId: string; payeeName: string; network: string; address: string; url: string; details: string; note: string;
+};
+export type Donor = { name: string; amount: number; currency: Currency; method: string; date: string; featured: boolean; verified: boolean; visible: boolean };
+
+const method = (m: Partial<PaymentMethod> & Pick<PaymentMethod, 'type' | 'label' | 'currency'>): PaymentMethod =>
+  ({ enabled: true, upiId: '', payeeName: '', network: '', address: '', url: '', details: '', note: '', ...m });
+
+/** A method is shown only once the field that makes it payable is filled in. */
+export const methodReady = (m: PaymentMethod) => m.enabled && !!(
+  m.type === 'upi' ? m.upiId : m.type === 'crypto' ? m.address : m.type === 'link' ? m.url : m.details.trim());
+
 export const DEFAULTS = {
   apis: {
     tmdbKey: '',
@@ -46,6 +75,72 @@ export const DEFAULTS = {
     // Categories with no live stories show their top sites as stories instead (the original behaviour).
     autoFill: true,
   },
+  social: {
+    // A link shows on the site only while it is enabled AND has a URL, so these start out invisible.
+    links: [
+      { platform: 'discord', caption: 'Join', label: 'Discord', url: '', enabled: true },
+      { platform: 'telegram', caption: 'Channel', label: 'Telegram', url: '', enabled: true },
+      { platform: 'reddit', caption: 'Follow', label: 'Reddit', url: '', enabled: true },
+      { platform: 'donate', caption: 'Support', label: 'Donate', url: '', enabled: true },
+    ] as SocialLink[],
+  },
+  // The About section (About us, Benefits, Methodology, Request a site, DMCA): contact details and promises
+  // that are the owner's to make, so they live here rather than in the page copy.
+  about: {
+    contactEmail: '', // About + Request pages
+    dmcaEmail: '', // takedown notices; falls back to contactEmail when empty
+    reviewTime: 'a few days', // "We review suggestions within …"
+    dmcaTime: '48 hours', // "Complete notices are handled within …"
+    requestsOpen: true, // the "Suggest a website" form accepts submissions
+  },
+  support: {
+    enabled: true,
+    title: "We're glad you're here",
+    intro: 'OmniPlay is free for everyone: no accounts, no paywalls. Your support pays for the servers, the 24/7 link checker and the time it takes to hand-check every new site.',
+    thanks: "Thank you! Send your name and the transaction ID to us on Discord, Telegram or email, and we'll add you to the Top Donors wall once we've checked it.",
+    contactEmail: '',
+    defaultCurrency: 'INR' as Currency,
+    currencies: {
+      INR: {
+        enabled: true, custom: true,
+        tiers: [
+          { amount: 100, emoji: '☕', note: 'A coffee for the team' },
+          { amount: 250, emoji: '🍔', note: 'Covers a day of servers' },
+          { amount: 500, emoji: '🚀', note: 'Funds new features' },
+          { amount: 1000, emoji: '👑', note: 'Helps us grow faster' },
+        ] as SupportTier[],
+      },
+      USD: {
+        enabled: true, custom: true,
+        tiers: [
+          { amount: 2, emoji: '☕', note: 'A coffee for the team' },
+          { amount: 5, emoji: '🍔', note: 'Covers a day of servers' },
+          { amount: 10, emoji: '🚀', note: 'Funds new features' },
+          { amount: 25, emoji: '👑', note: 'Helps us grow faster' },
+        ] as SupportTier[],
+      },
+    },
+    // Starter rows with the payable field empty: hidden on the site until the owner fills them in.
+    methods: [
+      method({ type: 'upi', label: 'UPI', currency: 'INR', payeeName: 'OmniPlay' }),
+      method({ type: 'crypto', label: 'USDT (TRC20)', currency: 'USD', network: 'TRC20', note: 'Send only USDT on the TRON (TRC20) network.' }),
+    ],
+    donors: [] as Donor[],
+    reasons: [
+      { emoji: '🖥️', title: 'Keep servers running', text: 'Hosting, the image CDN and the 24/7 link checker cost money every month.' },
+      { emoji: '🧭', title: 'Add more sites', text: 'Every new site is opened and checked by a person before it goes live.' },
+      { emoji: '🛡️', title: 'Stay independent', text: 'Support from visitors means no paywalls and no sign-up walls.' },
+      { emoji: '🤝', title: 'Back a small team', text: 'Your support goes straight to the people who build and curate OmniPlay.' },
+    ],
+    faq: [
+      { q: 'Is my payment secure?', a: 'You pay from your own UPI app, wallet or bank, straight to us. OmniPlay never sees your card, bank login or UPI PIN.' },
+      { q: 'How will my donation be used?', a: 'Server and CDN bills come first. The rest goes into tools for finding, checking and adding new sites.' },
+      { q: 'Can I donate a custom amount?', a: 'Yes. Pick "Custom" and type any amount you like.' },
+      { q: 'Do I get anything for donating?', a: "Your name (or \"Anonymous\", if you prefer) on the Top Donors wall, once we've verified the payment." },
+      { q: 'Can I get a receipt?', a: 'Your UPI app, wallet or bank keeps the transaction record. Message us with the transaction ID if you need a written acknowledgement.' },
+      { q: 'How do I get listed as a donor?', a: 'After paying, send your name and the transaction ID on Discord, Telegram or email.' },
+    ],
+  },
 };
 
 export type Settings = typeof DEFAULTS;
@@ -59,6 +154,9 @@ const SECRETS: Record<Group, string[]> = {
   automation: [],
   security: ['smtp.pass'],
   stories: [],
+  social: [],
+  about: [],
+  support: [],
 };
 
 type Obj = Record<string, unknown>;

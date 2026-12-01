@@ -13,7 +13,9 @@ const Links = lazy(() => import('./pages/Links'));
 const Stories = lazy(() => import('./pages/Stories'));
 const Categories = lazy(() => import('./pages/Categories'));
 const Reports = lazy(() => import('./pages/Reports'));
+const Requests = lazy(() => import('./pages/Requests'));
 const Analytics = lazy(() => import('./pages/Analytics'));
+const SupportPage = lazy(() => import('./pages/Support'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Staff = lazy(() => import('./pages/Staff'));
 
@@ -23,7 +25,9 @@ const PAGES: { href: string; label: string; min: Role; page: ComponentType }[] =
   { href: '/stories', label: 'Stories', min: 'editor', page: Stories },
   { href: '/categories', label: 'Categories', min: 'editor', page: Categories },
   { href: '/reports', label: 'Reports', min: 'moderator', page: Reports },
+  { href: '/requests', label: 'Requests', min: 'editor', page: Requests },
   { href: '/analytics', label: 'Analytics', min: 'editor', page: Analytics },
+  { href: '/support', label: 'Support page', min: 'owner', page: SupportPage },
   { href: '/settings', label: 'Settings', min: 'owner', page: Settings },
   { href: '/staff', label: 'Staff', min: 'owner', page: Staff },
 ];

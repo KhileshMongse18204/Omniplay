@@ -2,7 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LazyMotion, MotionConfig } from 'motion/react';
 import { App } from './App';
+import { applyCursors } from './cursors';
 import './index.css';
+
+applyCursors(); // index.html has already applied the saved theme, so the cursors match it from the start
 
 // Motion's feature bundle (springs, drag, layout animations) loads as a separate chunk after first paint;
 // the `m.*` components render as plain elements until it arrives, so it never blocks the page.

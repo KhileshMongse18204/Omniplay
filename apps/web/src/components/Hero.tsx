@@ -1,10 +1,13 @@
 import { Suspense } from 'react';
 import { m } from 'motion/react';
+import { Link } from 'wouter';
 import { useBoot, useCategories, useRings } from '../boot';
 import { seenKeys } from '../stories';
 import { ui, useUI } from '../store';
 import { SurpriseButton } from './Chrome';
+import { BeatingHeart, Magnetic, sparkle } from './Love';
 import { Poster } from './Poster';
+import { SocialLinks } from './Social';
 
 // Intro: expressive headline + live stats, then the Story rings rail. Bootstrap data only, so it renders
 // without waiting for links.
@@ -26,6 +29,11 @@ export function Hero() {
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <SurpriseButton className="btn btn-accent" />
+          {boot.site.support && (
+            <Magnetic reach={12}>
+              <Link href="/support" className="btn btn-love shine" {...sparkle}><BeatingHeart inherit /> Support us</Link>
+            </Magnetic>
+          )}
         </div>
         <dl className="mt-8 flex gap-8">
           {[[boot.stats.links, 'sites'], [boot.stats.categories, 'categories'], ['24/7', 'link checks']].map(([n, label]) => (
@@ -35,6 +43,7 @@ export function Hero() {
             </div>
           ))}
         </dl>
+        <SocialLinks className="mt-8" />
       </div>
       <Suspense fallback={<div className="mt-10 h-28" />}>
         <StoriesRail />

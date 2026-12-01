@@ -47,7 +47,7 @@ export default function ReportDialog({ card }: { card: Card }) {
         <fieldset className="space-y-2">
           <legend className="label mb-2 text-muted">What's wrong?</legend>
           {REASONS.map((r) => (
-            <label key={r.id} className={`flex cursor-pointer items-start gap-3 border-2 p-3 ${reason === r.id ? 'border-line bg-surface-2' : 'border-line/30'}`}>
+            <label key={r.id} className={`flex items-start gap-3 border-2 p-3 ${reason === r.id ? 'border-line bg-surface-2' : 'border-line/30'}`}>
               <input type="radio" name="reason" value={r.id} checked={reason === r.id} onChange={() => setReason(r.id)} className="mt-1 accent-[var(--accent)]" />
               <span><b className="block text-sm">{r.label}</b><span className="text-xs text-muted">{r.hint}</span></span>
             </label>

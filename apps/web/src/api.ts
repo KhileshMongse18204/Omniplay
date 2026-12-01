@@ -1,5 +1,6 @@
 // Data layer for a static-hosted SPA. Every read goes through load(): one promise per URL, shared by every
-// component, and React's use() + Suspense render it, so nothing is fetched twice. Responses are already
+// component, and React's use() + Suspense render it, so nothing is fetched twice (not even after a failure:
+// see load()). Responses are already
 // cached by Cloudflare + Redis upstream. Analytics are fire-and-forget beacons that never block a click.
 
 export const API = import.meta.env.VITE_API_URL;
@@ -15,10 +16,36 @@ export type Bootstrap = {
   site: {
     title: string; description: string; ogImage: string; headScripts: string; bodyScripts: string;
     mediaUrl: string; pageSize: number; maintenance: { enabled: boolean; message: string };
+    /** The Support (donations) page is switched on. */
+    support: boolean;
   };
   categories: Category[];
   trending: number[];
   stats: { links: number; categories: number };
+  /** Community/support links set in admin Settings → Social links (only enabled ones with a URL). */
+  social: SocialLink[];
+};
+export type SocialPlatform = 'discord' | 'telegram' | 'reddit' | 'x' | 'youtube' | 'instagram' | 'facebook' | 'github' | 'donate' | 'website';
+/** `url` is external (https://…) or, for Donate, our own `/support` page. */
+export type SocialLink = { platform: SocialPlatform; caption: string; label: string; url: string };
+
+export type Currency = 'INR' | 'USD';
+export type SupportTier = { amount: number; emoji: string; note: string };
+/** One flat shape; only the fields of its `type` are filled (upi: upiId+payeeName, crypto: network+address,
+ * link: url, may contain `{amount}`, bank: details). */
+export type PaymentMethod = {
+  type: 'upi' | 'crypto' | 'link' | 'bank'; label: string; currency: Currency | 'any';
+  upiId: string; payeeName: string; network: string; address: string; url: string; details: string; note: string;
+};
+export type Donor = { name: string; amount: number; currency: Currency; method: string; date: string; featured: boolean; verified: boolean };
+/** /v1/support: everything on the Support page. When `enabled` is false the rest is empty. */
+export type SupportRes = {
+  enabled: boolean; title: string; intro: string; thanks: string; contactEmail: string; defaultCurrency: Currency;
+  currencies: { code: Currency; custom: boolean; tiers: SupportTier[] }[];
+  methods: PaymentMethod[];
+  donors: Donor[];
+  reasons: { emoji: string; title: string; text: string }[];
+  faq: { q: string; a: string }[];
 };
 export type Page = { items: Card[]; hasMore: boolean };
 export type StoryType = 'movie' | 'series' | 'game' | 'anime' | 'music' | 'book' | 'other';
@@ -38,8 +65,12 @@ export function load<T>(path: string): Promise<T> {
   if (!p) {
     // Same URL + default CORS mode as the <link rel="preload"> in index.html, so bootstrap reuses that download.
     p = fetch(API + path).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))) as Promise<T>;
+    // A failed promise stays cached on purpose. use() must get the SAME rejected promise back when React
+    // re-renders, so the error reaches <ErrorBoundary>. Evicting it here made every re-render start a new
+    // fetch that suspended again: an endless request loop whenever the API was down. Retrying is the
+    // Offline screen's job (it reloads the page, which clears this cache).
+    p.catch(() => {}); // stop "unhandled rejection" noise; React still sees the rejection through use()
     cache.set(path, p);
-    p.catch(() => cache.delete(path)); // a failed request can be retried
   }
   return p;
 }
@@ -58,6 +89,24 @@ export async function sendReport(linkId: number, reason: Reason, note: string): 
   });
   if (res.status === 429) throw new Error('Too many reports from your network. Try again in a bit.');
   if (!res.ok) throw new Error('Could not send the report.');
+}
+
+/** /v1/about: contact details and response times for the About pages, plus the live link-checker schedule. */
+export type AboutRes = {
+  contactEmail: string; dmcaEmail: string; reviewTime: string; dmcaTime: string; requestsOpen: boolean;
+  linkCheck: { enabled: boolean; recheckHours: number; failureThreshold: number };
+};
+
+export type Suggestion = { url: string; title: string; categoryId: number | null; note: string; contact: string; website: string };
+/** Resolves `{ listed: true }` when the site is already in the directory. */
+export async function sendSuggestion(s: Suggestion): Promise<{ listed: boolean }> {
+  const res = await fetch(`${API}/v1/submissions`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(s),
+  });
+  if (res.status === 429) throw new Error('Too many suggestions from your network. Please try again in an hour.');
+  const data = await res.json().catch(() => null) as { listed?: boolean; error?: string } | null;
+  if (!res.ok) throw new Error(data?.error ?? 'Could not send your suggestion. Please try again.');
+  return { listed: !!data?.listed };
 }
 
 export const hostOf = (url: string) => {

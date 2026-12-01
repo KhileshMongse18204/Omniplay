@@ -12,7 +12,12 @@ export const clientIp = (req: FastifyRequest) => (req.headers['cf-connecting-ip'
 export const visitor = (req: FastifyRequest) => visitorHash(clientIp(req), dayKey());
 
 /** Escape LIKE wildcards in user input so a search for "100%" isn't treated as a pattern. */
-export const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+/** Postgres regex for the bare host of a URL column (scheme, www., port and path removed), used to spot "the
+ * same site" across links and submissions: `substring(lower(url) from ${HOST_RE})`. Matches siteHost(). */
+export const HOST_RE = '^https?://(?:www\\.)?([^/:?#]+)';
+export const siteHost = (url: string) => new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+
+export const escapeLike =(s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /** Postgres SQLSTATE from a driver error (Drizzle wraps the driver error in `cause`). */
 export const pgCode = (err: unknown): string | undefined => {
